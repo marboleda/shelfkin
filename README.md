@@ -1084,15 +1084,20 @@ The `check` job runs first. It has no Google credentials and no GitHub environme
 
 To find the last prod commit, the job reads the commits on `main` that are newer than the selected commit. If one of them has `deploy/prod-api` or `deploy/prod-web` set to `success`, the job refuses.
 
+This check counts only successful prod deploys. A failed prod run of a newer commit sets no status, also if its migrations ran before the failure. Thus, after such a failure, you can still deploy an older commit to prod. This is safe only because each migration must keep the previous release in operation (refer to the forward-only migrations in [Rolling back](#rolling-back)).
+
 #### Approving a prod deploy
 
-When the `check` job passes, the `api` and `web` jobs start. Their deploy jobs run in the `prod` GitHub environment. Thus, GitHub waits for a required reviewer (the owner) before they start. Do these steps to approve:
+When the `check` job passes, the `api` and `web` jobs start. Each of them first runs its own `check` job. Then its deploy job runs in the `prod` GitHub environment, and GitHub waits for a required reviewer (the owner) before the deploy job starts. The two deploy jobs can start to wait at different times. Do these steps to approve:
 
 1. Open the run (Actions > Deploy to prod > the run). The run shows "Review deployments".
-2. Select the two `prod` deployments.
-3. Select **Approve and deploy**. One review approves the API and the web app.
+2. In the review dialog, select the `prod` environment.
+3. Select **Approve and deploy**.
+4. If the run shows a second "Review deployments" request for the other job, do steps 2 and 3 again for that request.
 
-If you reject the deployments, or if nobody approves them before the wait time ends, nothing is deployed. Each called workflow also checks that only `deploy-prod.yml` on `main` can deploy to prod.
+A review can approve the API and the web app together, but only if the two jobs wait at that time. Make sure that the two deploy jobs start before you leave the run.
+
+If you reject the approval, the job does not start, and nothing is deployed. A job that waits for approval fails after 30 days (the GitHub limit). Then nothing is deployed. Each called workflow also checks that only `deploy-prod.yml` on `main` can deploy to prod.
 
 Only one "Deploy to prod" run operates at a time (concurrency group `deploy-prod`). The deploy jobs use the groups `deploy-api-prod` and `deploy-web-prod`. Thus, a prod deploy never waits for a dev deploy and never cancels it. GitHub never cancels a deploy that runs.
 
@@ -1484,7 +1489,27 @@ The project owner does these steps one time, after the #140 pull request is appr
    After the two applies, `terraform plan` shows "No changes" for each environment. Then fill the `prod` GitHub environment from the prod outputs ([GitHub environments](#github-environments)).
 7. **Add the prod Hosting target.** If `.firebaserc` has no prod entry, add it in a small pull request: `"<prod project ID>": { "hosting": { "web": ["<prod site ID>"] } }` under `targets`. Merge it. The merge deploys to dev, and that deploy must pass.
 8. **Delete the repository variables** ([GitHub environments](#github-environments)). Then run a manual dev deploy, `gh workflow run deploy-api.yml --ref main`, and make sure that it passes.
-9. **Do a negative Workload Identity check.** Push a temporary workflow to `main` that runs on `workflow_dispatch`. Its job uses the `dev` GitHub environment, but the prod `GCP_WIF_PROVIDER` and `GCP_DEPLOYER_SA` values (type them in the workflow file). Run it. It must fail at "Authenticate to Google Cloud". Record the run link on #140. Then delete the temporary workflow.
+9. **Do a negative Workload Identity check.** Push a temporary workflow to `main` that runs on `workflow_dispatch`. Its job uses the `dev` GitHub environment, but the prod `GCP_WIF_PROVIDER` and `GCP_DEPLOYER_SA` values (type them in the workflow file). The job must have `permissions: id-token: write`. Without this permission, GitHub gives no OIDC token, and the check proves nothing. Use this workflow, for example `.github/workflows/wif-negative-check.yml`:
+
+   ```yaml
+   name: WIF negative check
+   on: workflow_dispatch
+   permissions: {}
+   jobs:
+     auth:
+       runs-on: ubuntu-latest
+       environment: dev
+       permissions:
+         id-token: write
+       steps:
+         - name: Authenticate to Google Cloud
+           uses: google-github-actions/auth@v3
+           with:
+             workload_identity_provider: <prod workload_identity_provider output>
+             service_account: <prod deployer_service_account output>
+   ```
+
+   The job has no checkout step, so it does not need `contents: read`. If you add a checkout step, also add `contents: read`. Run it with `gh workflow run wif-negative-check.yml --ref main`. It must fail at "Authenticate to Google Cloud". Make sure that the error is from Google: the token exchange with `sts.googleapis.com` is rejected because the token does not match the attribute condition (usually `unauthorized_client` with a message about the attribute condition). If the error says that the OIDC token is missing, or that `ACTIONS_ID_TOKEN_REQUEST_URL` is not set, the permission is missing. Correct the workflow and run it again. Record the run link on #140. Then delete the temporary workflow.
 10. **Run "Deploy to prod".**
     1. First, check one refusal. Run it for a commit from before the merge of step 5, for example `gh workflow run deploy-prod.yml --ref main -f sha=<old sha>`. That commit has no dev statuses. The `check` job must refuse it before GitHub asks for approval.
     2. Then run it for the current dev commit (`gh workflow run deploy-prod.yml --ref main`) and approve it ([Approving a prod deploy](#approving-a-prod-deploy)).
