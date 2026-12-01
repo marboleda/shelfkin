@@ -8,6 +8,16 @@ variable "project_id" {
   }
 }
 
+variable "environment" {
+  description = "Which Shelfkin environment this project is: dev or prod. It is in the budget and alert names, and it selects which GitHub environment may deploy here through Workload Identity Federation."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "prod"], var.environment)
+    error_message = "environment must be dev or prod."
+  }
+}
+
 variable "region" {
   description = "The one region every regional resource is created in (Cloud SQL, Cloud Run, Artifact Registry, Secret Manager replicas)."
   type        = string
@@ -41,7 +51,7 @@ variable "hosting_site_id" {
 }
 
 variable "budget_amount" {
-  description = "Monthly budget in the billing account's currency. Billing admins are emailed at 50%, 90% and 100%."
+  description = "Monthly budget for this project (environment) in the billing account's currency. Billing admins are emailed at 50%, 90% and 100%."
   type        = number
 
   validation {

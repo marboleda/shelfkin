@@ -1,9 +1,13 @@
-# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored.
+# Copy to dev.tfvars or prod.tfvars (one file per environment) and fill in.
+# Both are gitignored. Do not name it terraform.tfvars: Terraform loads that
+# file automatically, so its values would leak into the plan of the other
+# environment (README, "Infrastructure").
+environment       = "prod" # dev or prod
 project_id        = "shelfkin-prod"
 region            = "us-central1"
 billing_account   = "000000-000000-000000"
 hosting_site_id   = "shelfkin"
-budget_amount     = 25
+budget_amount     = 50
 github_repository = "marboleda/shelfkin"
 alert_email       = "you@example.com"
 
