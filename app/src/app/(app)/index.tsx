@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { userMessage } from '@/api/errors';
+import { OFFLINE_PANTRY_MESSAGE, useIsOnline } from '@/api/online';
 import { useMeQuery } from '@/auth/profile';
 import { AddItemButton } from '@/components/add-item-button';
 import { Button } from '@/components/button';
@@ -59,6 +60,7 @@ function PantryContent({ wide, view }: { wide: boolean; view: PantryView }) {
   const locationName = useLocationNames();
   const me = useMeQuery();
   const now = useNow();
+  const online = useIsOnline();
   const [panelOpen, setPanelOpen] = useState(false);
 
   const mode: ViewMode = view.choices?.mode ?? 'location';
@@ -107,7 +109,8 @@ function PantryContent({ wide, view }: { wide: boolean; view: PantryView }) {
     const clearFilters = () => setFilters(NO_FILTERS);
     const setExpiring = (on: boolean) => setFilters({ ...filters, expiring: on });
 
-    const refreshError = pantry.isError ? (
+    // Offline, the banner above the screen says how old the pantry is instead.
+    const refreshError = pantry.isError && online ? (
       <View role="alert" testID="pantry-refresh-error" style={styles.refreshError}>
         <ThemedText style={styles.refreshErrorText}>
           Couldn&apos;t refresh the pantry. {userMessage(pantry.error)}
@@ -189,6 +192,13 @@ function PantryContent({ wide, view }: { wide: boolean; view: PantryView }) {
         }
         bottomInset={wide ? 24 : FLOATING_BUTTON_CLEARANCE}
       />
+    );
+  } else if (!online) {
+    // Never loaded on this device (or not all of it): nothing to show until the connection is back.
+    body = (
+      <View testID="pantry-offline" style={styles.centered}>
+        <ThemedText style={styles.centeredText}>{OFFLINE_PANTRY_MESSAGE}</ThemedText>
+      </View>
     );
   } else if (failed.length > 0) {
     body = (

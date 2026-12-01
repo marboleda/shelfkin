@@ -23,8 +23,10 @@ export function queryRetryDelay(queryClient: QueryClient): RetryDelay {
 
 /**
  * Runs `send`, retrying a network error or 5xx with the same limit as queries
- * (`MAX_QUERY_RETRIES`). A 4xx is thrown at once. Only for requests that are
- * safe to repeat, such as a create with client-generated IDs.
+ * (`MAX_QUERY_RETRIES`). A 4xx is thrown at once, and so is any failure while
+ * the device is offline (`shouldRetryQuery` checks): nothing is sent later,
+ * once the connection is back. Only for requests that are safe to repeat, such
+ * as a create with client-generated IDs.
  */
 export async function withRetries<T>(send: () => Promise<T>, delay: RetryDelay = defaultRetryDelay): Promise<T> {
   let failures = 0;

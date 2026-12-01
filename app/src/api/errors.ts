@@ -1,3 +1,4 @@
+import { isOnline, OFFLINE_CHANGES_MESSAGE } from './online';
 import type { components } from './schema';
 
 type ErrorBody = components['schemas']['Error'];
@@ -95,13 +96,16 @@ export function isRetryableError(error: unknown): boolean {
 
 /**
  * A short message for people using the app. Screens show this instead of the
- * error itself, so they never show status codes or stack traces.
+ * error itself, so they never show status codes or stack traces. A network
+ * error while the device is offline says so (`OFFLINE_CHANGES_MESSAGE`): only
+ * changes fail that way, since queries wait for the connection instead.
  */
 export function userMessage(error: unknown): string {
   if (!isApiError(error)) {
     return 'Something went wrong. Please try again.';
   }
   if (error.kind === 'network') {
+    if (!isOnline()) return OFFLINE_CHANGES_MESSAGE;
     return error.timedOut
       ? 'The server took too long to respond. Please try again.'
       : "Can't reach the server. Check your connection and try again.";

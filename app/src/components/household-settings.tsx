@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { userMessage } from '@/api/errors';
+import { useIsOnline } from '@/api/online';
 import { useMeQuery } from '@/auth/profile';
 import { useCurrentHousehold } from '@/household/current-household';
 import { HOUSEHOLD_NAME_MAX_LENGTH, validateHouseholdName } from '@/household/households';
@@ -497,10 +498,14 @@ type InvitesSectionProps = {
   onRevoke: (invite: Invite) => void;
 };
 
+/** Shown offline in place of the invites list. */
+export const OFFLINE_INVITES_MESSAGE = 'Invites need a connection.';
+
 function InvitesSection({ invites, loading, loadError, retry, retrying, onOwnerOnly, onRevoke }: InvitesSectionProps) {
   const styles = useThemedStyles(createStyles);
   const household = useCurrentHousehold();
   const create = useCreateInviteMutation();
+  const online = useIsOnline();
   const now = useNow(invites);
   const active = (invites ?? []).filter((invite) => isInviteActive(invite, now));
 
@@ -529,6 +534,11 @@ function InvitesSection({ invites, loading, loadError, retry, retrying, onOwnerO
             No active invites.
           </Text>
         )
+      ) : !online ? (
+        // Invites are never saved on the device, so offline there is nothing to show.
+        <Text style={styles.caption} testID="invites-offline">
+          {OFFLINE_INVITES_MESSAGE}
+        </Text>
       ) : loadError ? (
         <FormMessage tone="error" message={userMessage(loadError)} testID="invites-error">
           <Button label="Try again" variant="link" busy={retrying} onPress={retry} />
