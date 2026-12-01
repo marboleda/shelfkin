@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { isApiError, userMessage } from '@/api/errors';
+import { useIsOnline } from '@/api/online';
 import { MAX_SHELF_LIFE_DAYS, MIN_SHELF_LIFE_DAYS, type CatalogItem } from '@/catalog/catalog';
 import {
   parseShelfLifeDays,
@@ -33,11 +34,15 @@ type ItemSettingsProps = {
   fromEntryId?: string | null;
 };
 
+/** Shown offline in place of an item whose settings are not saved on this device. */
+export const OFFLINE_ITEM_MESSAGE = "You're offline. Connect to load item settings.";
+
 /** The screen for `/items/<catalogItemId>`. */
 export function ItemSettings({ itemId, fromEntryId }: ItemSettingsProps) {
   const styles = useThemedStyles(createStyles);
   const theme = useTheme();
   const item = useCatalogItemQuery(itemId);
+  const online = useIsOnline();
   const back = <BackLink fromEntryId={fromEntryId} />;
 
   if (item.data) {
@@ -50,7 +55,13 @@ export function ItemSettings({ itemId, fromEntryId }: ItemSettingsProps) {
   }
 
   let body;
-  if (item.isError && isUnavailable(item.error)) {
+  if (!online) {
+    body = (
+      <View testID="item-offline" style={styles.centered}>
+        <Text style={styles.centeredText}>{OFFLINE_ITEM_MESSAGE}</Text>
+      </View>
+    );
+  } else if (item.isError && isUnavailable(item.error)) {
     body = (
       <View testID="item-missing" style={styles.centered}>
         <Text role="alert" style={styles.centeredText}>

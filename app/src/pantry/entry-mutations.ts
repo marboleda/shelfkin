@@ -20,6 +20,12 @@
 // `eventId`: the API applies it once, and a change that succeeds on a retry is
 // never rolled back.
 //
+// While the device is offline nothing is sent or applied: `change` and
+// `remove` show "You're offline. Changes need a connection." instead (this
+// also covers saves made without a button press, such as a typed date saved
+// as the page is hidden). A write that fails once the connection is lost is
+// not retried (`shouldRetryQuery` checks) and rolls back like any failure.
+//
 // Once the last pending write of the household has settled, the pantry is
 // refetched so `lastChange` and `expiryStatus` come from the server. Refetching
 // earlier would overwrite the optimistic values of the writes still pending.
@@ -29,6 +35,7 @@ import { useCallback, useEffect } from 'react';
 
 import { sendWithKeepalive } from '@/api/client';
 import { isApiError, userMessage } from '@/api/errors';
+import { isOnline, OFFLINE_CHANGES_MESSAGE } from '@/api/online';
 import { shouldRetryQuery } from '@/api/query-client';
 import { queryKeys } from '@/api/query-keys';
 import type { Me } from '@/auth/profile';
@@ -231,6 +238,19 @@ function confirmed(queryClient: QueryClient): Map<string, PantryListEntry> {
   return entries;
 }
 
+/**
+ * Empties the confirmed entries of `queryClient`. Called on sign-out, with the
+ * cache, so a write that settles afterwards never writes into the next user's cache.
+ */
+export function forgetConfirmedEntries(queryClient: QueryClient): void {
+  confirmedEntries.get(queryClient)?.clear();
+}
+
+/** Test only: how many confirmed entries `queryClient` holds. */
+export function confirmedEntryCountForTests(queryClient: QueryClient): number {
+  return confirmedEntries.get(queryClient)?.size ?? 0;
+}
+
 function confirmedKey(householdId: string, entryId: string): string {
   return `${householdId}:${entryId}`;
 }
@@ -395,6 +415,11 @@ export function useUpdateEntry(entryId: string) {
   const { mutate } = mutation;
   const change = useCallback(
     (next: EntryChange, itemName: string, options: ChangeOptions = {}) => {
+      // Offline: not sent, not applied, not queued. The entry stays as it was.
+      if (!isOnline()) {
+        showNotice(OFFLINE_CHANGES_MESSAGE);
+        return;
+      }
       const eventId = newId();
       let sent: UpdateVariables['sent'];
       if (options.keepalive && queryClient.isMutating({ mutationKey: entryMutationKey(householdId, entryId) }) === 0) {
@@ -407,7 +432,7 @@ export function useUpdateEntry(entryId: string) {
       }
       mutate({ householdId, entryId, change: next, eventId, itemName, sent });
     },
-    [mutate, queryClient, householdId, entryId],
+    [mutate, queryClient, householdId, entryId, showNotice],
   );
 
   return { change };
@@ -462,9 +487,13 @@ export function useDeleteEntry(entryId: string) {
   const { mutate } = mutation;
   const remove = useCallback(
     (itemName: string) => {
+      if (!isOnline()) {
+        showNotice(OFFLINE_CHANGES_MESSAGE);
+        return;
+      }
       mutate({ householdId, entryId, eventId: newId(), itemName });
     },
-    [mutate, householdId, entryId],
+    [mutate, householdId, entryId, showNotice],
   );
 
   return { remove };

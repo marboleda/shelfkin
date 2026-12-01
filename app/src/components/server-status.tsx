@@ -4,23 +4,29 @@ import { ActivityIndicator, Text, View } from 'react-native';
 
 import { isApiError, userMessage } from '@/api/errors';
 import { useHealthQuery } from '@/api/health';
+import { useIsOnline } from '@/api/online';
 import { useTheme, useThemedStyles, type Theme } from '@/theme';
 
 export const SERVER_STATUS_TEXT = {
   checking: 'Checking…',
   connected: 'Connected',
   unreachable: "Can't reach the server",
+  offline: 'Offline',
 } as const;
 
 /**
  * The "Server" line on Settings: whether the API health endpoint answers.
  * Checks again each time the screen comes back into focus, so reopening
- * Settings after the API restarts shows the current state.
+ * Settings after the API restarts shows the current state. Offline it says
+ * so, and checks again once the connection is back.
  */
 export function ServerStatus() {
   const styles = useThemedStyles(createStyles);
   const theme = useTheme();
-  const { error, isError, isFetching, isSuccess, refetch } = useHealthQuery();
+  const online = useIsOnline();
+  const health = useHealthQuery();
+  const { error, isError, isSuccess, refetch } = health;
+  const isFetching = health.isFetching && online;
 
   // The tab navigator keeps Settings mounted, so re-check whenever it is focused
   // again (the first focus is covered by the query's own initial fetch).
@@ -36,7 +42,9 @@ export function ServerStatus() {
 
   let status: string;
   let statusStyle = styles.value;
-  if (isFetching) {
+  if (!online) {
+    status = SERVER_STATUS_TEXT.offline;
+  } else if (isFetching) {
     status = SERVER_STATUS_TEXT.checking;
   } else if (isError) {
     // Checked before success: TanStack Query keeps the last good `data` after a

@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { userMessage } from '@/api/errors';
+import { OFFLINE_PANTRY_MESSAGE, useIsOnline } from '@/api/online';
 import { useMeQuery } from '@/auth/profile';
 import { useNow } from '@/hooks/use-now';
 import { useCurrentHousehold, useHouseholdKeys } from '@/household/current-household';
@@ -39,6 +40,7 @@ export function EntryDetail({ entryId }: { entryId: string }) {
   const theme = useTheme();
   const keys = useHouseholdKeys();
   const household = useCurrentHousehold();
+  const online = useIsOnline();
   const pantry = useQuery({
     queryKey: keys.pantry(),
     queryFn: ({ signal }) => fetchPantry(keys.householdId, signal),
@@ -57,7 +59,14 @@ export function EntryDetail({ entryId }: { entryId: string }) {
   }
 
   let body;
-  if (pantry.data) {
+  if (!online) {
+    // The saved pantry may be out of date, so an entry missing from it is not known to be gone.
+    body = (
+      <View testID="entry-offline" style={styles.centered}>
+        <Text style={styles.missingText}>{OFFLINE_PANTRY_MESSAGE}</Text>
+      </View>
+    );
+  } else if (pantry.data) {
     body = (
       <View testID="entry-missing" style={styles.centered}>
         <Text role="alert" style={styles.missingText}>
