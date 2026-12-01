@@ -124,10 +124,11 @@ jobs:
     # The variables below come from this GitHub environment (README,
     # "GitHub environments"). In prod, GitHub waits here for approval.
     environment: ${{ needs.check.outputs.environment }}
-    # One api deploy per environment at a time, never cancelled half
-    # way (a migration may be running). GitHub keeps at most one pending job per group and
-    # replaces it with a newer one, so two merges in quick succession end
-    # with the newer commit deployed. Dev and prod never wait for each other.
+    # One API deploy per environment at a time, never cancelled half way (a
+    # migration may be running). GitHub keeps at most one pending job per
+    # group and replaces it with a newer one, so two merges in quick
+    # succession end with the newer commit deployed. Dev and prod never wait
+    # for each other.
     concurrency:
       group: deploy-api-${{ needs.check.outputs.environment }}
       cancel-in-progress: false
