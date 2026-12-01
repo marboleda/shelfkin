@@ -1,43 +1,43 @@
 # Shelfkin
 
-Shelfkin is an app for managing a household pantry: the ingredients a household has for cooking and baking. It runs on the web, iOS and Android, and members of a household share one pantry.
+Shelfkin is an app that manages a household pantry. The pantry is the list of ingredients that a household has for cooking and baking. The app operates on the web, iOS and Android. All members of a household share one pantry.
 
 ## Repository layout
 
-| Path | What it is |
+| Path | Contents |
 |---|---|
-| `api/` | Go HTTP API (deployed to Cloud Run) |
-| `infra/` | Terraform for the production GCP and Firebase project (see [Infrastructure](#infrastructure)) |
-| `app/` | Expo (React Native) app for web, iOS and Android, using Expo Router; screens live in `app/src/app/`. The web build is served by Firebase Hosting (`firebase.json`, see [Deploying the web app](#deploying-the-web-app)) |
-| `openapi/` | The API contract, `openapi/openapi.yaml` (OpenAPI 3.0.3), that the Go server interface and the app's types are generated from (see [API spec and generated code](#api-spec-and-generated-code)) |
-| [`docs/`](docs/) | Product plan, data model and backlog |
+| `api/` | The Go HTTP API. The API operates on Cloud Run |
+| `infra/` | The Terraform code for the production GCP and Firebase project (refer to [Infrastructure](#infrastructure)) |
+| `app/` | The Expo (React Native) app for web, iOS and Android. The app uses Expo Router. The screens are in `app/src/app/`. Firebase Hosting serves the web build (`firebase.json`, refer to [Deploying the web app](#deploying-the-web-app)) |
+| `openapi/` | The API contract, `openapi/openapi.yaml` (OpenAPI 3.0.3). The Go server interface and the app types are generated from this file (refer to [API spec and generated code](#api-spec-and-generated-code)) |
+| [`docs/`](docs/) | The product plan, the data model and the backlog |
 
-SQL migrations live in `api/db/migrations/` (see [Local database](#local-database)).
+The SQL migrations are in `api/db/migrations/` (refer to [Local database](#local-database)).
 
 ## Local development
 
-Everything you need to run, change and test Shelfkin on your own machine.
+This section tells you how to run, change and test Shelfkin on your computer.
 
-1. Install the [requirements](#requirements) and the app's dependencies ([Getting started](#getting-started)).
-2. Start Postgres and the Auth emulator and apply the migrations ([Local database](#local-database)).
-3. Run the API ([Running the API](#running-the-api)), then the app.
-4. Run the [tests](#tests) before opening a pull request.
+1. Install the [requirements](#requirements) and the app dependencies ([Getting started](#getting-started)).
+2. Start Postgres and the Auth emulator. Then apply the migrations ([Local database](#local-database)).
+3. Start the API ([Running the API](#running-the-api)). Then start the app.
+4. Run the [tests](#tests) before you open a pull request.
 
 ### Requirements
 
 - Go 1.26+
 - Node.js 24+ and npm
-- Docker with Compose v2 (for the local database and Auth emulator)
+- Docker with Compose v2 (for the local database and the Auth emulator)
 
 ### Getting started
 
-Install the app's dependencies once:
+Install the app dependencies one time:
 
 ```sh
 npm --prefix app install
 ```
 
-Run the app (press `w` for web, or scan the QR code with Expo Go). To sign in locally, start the API and the Auth emulator first; see [Sign-in and the Auth emulator](app/README.md#sign-in-and-the-auth-emulator):
+Start the app with this command. Then push `w` for web, or scan the QR code with Expo Go. To sign in locally, start the API and the Auth emulator first. Refer to [Sign-in and the Auth emulator](app/README.md#sign-in-and-the-auth-emulator).
 
 ```sh
 npm --prefix app start
@@ -45,58 +45,58 @@ npm --prefix app start
 
 ### Local database
 
-The API uses PostgreSQL 18, the newest major version Cloud SQL for PostgreSQL offers; Cloud SQL must run the same major version. Locally it runs in Docker from [`compose.yaml`](compose.yaml), using a pinned `postgres:18.x` image. You need Docker with Compose v2. Migrations live in `api/db/migrations/` and are applied by a small Go program built on goose, so you do not need goose installed.
+The API uses PostgreSQL 18. This is the newest major version that Cloud SQL for PostgreSQL has. Cloud SQL must use the same major version. On your computer, Postgres operates in Docker from [`compose.yaml`](compose.yaml), with a pinned `postgres:18.x` image. You need Docker with Compose v2. The migrations are in `api/db/migrations/`. A small Go program that uses goose applies them. Thus, you do not need to install goose.
 
-| Command | What it does |
+| Command | Result |
 |---|---|
-| `npm run db:up` | Start Postgres and the Firebase Auth emulator (see [Auth emulator](#auth-emulator)) and wait until both are healthy |
-| `npm run db:migrate` | Apply all pending migrations (safe to run again) |
-| `npm run db:status` | List migrations and when each was applied |
-| `npm run db:down` | Stop Postgres (keeping its data) and the auth emulator |
-| `npm run db:reset` | Stop Postgres and the auth emulator and delete Postgres's data. Run `db:up` and `db:migrate` afterwards for a clean database |
+| `npm run db:up` | Starts Postgres and the Firebase Auth emulator (refer to [Auth emulator](#auth-emulator)). Waits until the two services are healthy |
+| `npm run db:migrate` | Applies all pending migrations. You can run it again safely |
+| `npm run db:status` | Lists the migrations and the time when each migration was applied |
+| `npm run db:down` | Stops Postgres and the auth emulator. Postgres keeps its data |
+| `npm run db:reset` | Stops Postgres and the auth emulator, and deletes the Postgres data. To get a clean database, run `db:up` and `db:migrate` after this command |
 
 Environment variables:
 
 | Variable | Used by | Default |
 |---|---|---|
-| `SHELFKIN_DB_PORT` | `db:up`, and the local fallbacks below | `5432`. Set it (e.g. `55432`) if you already run Postgres locally |
-| `DATABASE_URL` | `db:migrate`, `db:status`, and the API server (see [Running the API](#running-the-api)) | The local compose database for `db:migrate` and `db:status`. The API server has no default and requires it |
+| `SHELFKIN_DB_PORT` | `db:up`, and the local fallbacks below | `5432`. If Postgres already operates on your computer, set a different port (for example, `55432`) |
+| `DATABASE_URL` | `db:migrate`, `db:status`, and the API server (refer to [Running the API](#running-the-api)) | For `db:migrate` and `db:status`, the local compose database. The API server has no default and needs this variable |
 | `TEST_DATABASE_URL` | Go tests (`api/db/dbtest`) | The local compose database |
-| `SHELFKIN_AUTH_PORT` | `db:up` (host port of the auth emulator), and the Go tests' local fallback | `9099` |
-| `TEST_AUTH_EMULATOR_HOST` | Go tests (`api/internal/auth/authtest`): the auth emulator as `host:port` | `localhost:9099`, with the port taken from `SHELFKIN_AUTH_PORT` |
+| `SHELFKIN_AUTH_PORT` | `db:up` (the host port of the auth emulator), and the local fallback of the Go tests | `9099` |
+| `TEST_AUTH_EMULATOR_HOST` | Go tests (`api/internal/auth/authtest`): the auth emulator as `host:port` | `localhost:9099`. The port comes from `SHELFKIN_AUTH_PORT` |
 
-The local compose database is `postgres://shelfkin:shelfkin@localhost:5432/shelfkin?sslmode=disable`, with the port taken from `SHELFKIN_DB_PORT`. These credentials are for local development only and are not used anywhere else.
+The local compose database is `postgres://shelfkin:shelfkin@localhost:5432/shelfkin?sslmode=disable`. The port comes from `SHELFKIN_DB_PORT`. These credentials are only for local development. No other environment uses them.
 
-To set a variable for one session: `export SHELFKIN_DB_PORT=55432` in bash, or `$env:SHELFKIN_DB_PORT = "55432"` in PowerShell.
+To set a variable for one session, use `export SHELFKIN_DB_PORT=55432` in bash, or `$env:SHELFKIN_DB_PORT = "55432"` in PowerShell.
 
-New migrations go in `api/db/migrations/` and are named `YYYYMMDDHHMMSS_name.sql` (UTC timestamp), with `-- +goose Up` and `-- +goose Down` sections. If your local database already has a newer migration applied than one you just pulled, run `npm run db:reset`.
+Put new migrations in `api/db/migrations/`. Use the name format `YYYYMMDDHHMMSS_name.sql` (UTC timestamp). Each migration has a `-- +goose Up` section and a `-- +goose Down` section. Your local database can have a newer migration than a migration that you pulled. If this occurs, run `npm run db:reset`.
 
-Go tests that need a database call `dbtest.New(t)` from `api/db/dbtest`. It creates a database named `shelfkin_test_<random>`, applies every migration, returns a `pgxpool.Pool` and drops the database when the test ends. If Postgres is not reachable, the test fails, so run `npm run db:up` before `npm test`. The same goes for the auth emulator integration tests, which fail rather than skip when the emulator is not running.
+Go tests that need a database call `dbtest.New(t)` from `api/db/dbtest`. This function creates a database with the name `shelfkin_test_<random>` and applies all migrations. It returns a `pgxpool.Pool`. It drops the database when the test ends. If the test cannot connect to Postgres, the test fails. Thus, run `npm run db:up` before `npm test`. The auth emulator integration tests also fail (they do not skip) when the emulator does not operate.
 
 ### Running the API
 
-The API server is `api/main.go`. It reads its configuration from environment variables:
+The API server is `api/main.go`. The server gets its configuration from environment variables:
 
-| Variable | Required | Default | What it is |
+| Variable | Required | Default | Description |
 |---|---|---|---|
-| `DATABASE_URL` | Yes | None | Postgres connection string, as a URL (`postgres://user:password@host:port/db?sslmode=...`) or `key=value` pairs. If it sets no `connect_timeout`, each new connection gives up after 5s |
-| `FIREBASE_PROJECT_ID` | Yes | None | The Firebase project whose ID tokens the API accepts. `demo-shelfkin` locally (the auth emulator's project); the production project ID in production |
-| `FIREBASE_AUTH_EMULATOR_HOST` | No | None | `host:port` of the Firebase Auth emulator, `localhost:9099` locally. When set, the API accepts the emulator's unsigned tokens and logs a warning at startup. **Never set it in production** (the #38 deploy must not pass it): anyone could then forge a token for any user |
-| `PORT` | No | `8080` | Port to listen on, 1 to 65535. Cloud Run sets it |
+| `DATABASE_URL` | Yes | None | The Postgres connection string. Use a URL (`postgres://user:password@host:port/db?sslmode=...`) or `key=value` pairs. If the string has no `connect_timeout`, each new connection stops after 5s |
+| `FIREBASE_PROJECT_ID` | Yes | None | The Firebase project. The API accepts ID tokens from this project only. Use `demo-shelfkin` locally (the project of the auth emulator). Use the production project ID in production |
+| `FIREBASE_AUTH_EMULATOR_HOST` | No | None | The `host:port` of the Firebase Auth emulator. Use `localhost:9099` locally. When you set this variable, the API accepts the unsigned tokens of the emulator and logs a warning at startup. **Do not set this variable in production** (the #38 deploy must not send it). If you set it, all persons can make a false token for all users |
+| `PORT` | No | `8080` | The port that the server listens on, 1 to 65535. Cloud Run sets this variable |
 | `LOG_LEVEL` | No | `info` | `debug`, `info`, `warn` or `error` |
-| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:8081` (the Expo web dev server) | Comma-separated browser origins allowed to call the API, each `http(s)://host[:port]` with no path, for example `https://shelfkin-5da75.web.app,https://shelfkin-5da75.firebaseapp.com`. Setting it replaces the default. `*` and wildcards are rejected |
-| `APP_BASE_URL` | No | `http://localhost:8081` (the Expo web dev server) | Base URL of the app, used to build invite links as `<APP_BASE_URL>/join/<code>`. Must be an absolute `http` or `https` URL with no query or fragment; a trailing slash is ignored. Production sets it to the Hosting URL in `infra/run.tf` |
+| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:8081` (the Expo web dev server) | A comma-separated list of browser origins that can call the API. Each origin is `http(s)://host[:port]`, with no path. For example: `https://shelfkin-5da75.web.app,https://shelfkin-5da75.firebaseapp.com`. This value replaces the default. The server rejects `*` and wildcards |
+| `APP_BASE_URL` | No | `http://localhost:8081` (the Expo web dev server) | The base URL of the app. The API uses it to make invite links as `<APP_BASE_URL>/join/<code>`. The value must be an absolute `http` or `https` URL with no query and no fragment. The server ignores a trailing slash. In production, `infra/run.tf` sets it to the Hosting URL |
 
-An empty variable counts as unset. If a variable is missing or invalid, the server logs one line naming it and exits with code 1. The database password is never logged. Every occurrence of the password in a log line is replaced with `[REDACTED]`; with the local credentials, where the password is the same as the user name, `shelfkin` is redacted wherever it appears.
+The server counts an empty variable as unset. If a variable is missing or not valid, the server logs one line with the name of the variable and exits with code 1. The server never logs the database password. The server replaces each occurrence of the password in a log line with `[REDACTED]`. The local password is the same as the user name. Thus, with the local credentials, the server replaces all occurrences of `shelfkin` with `[REDACTED]`.
 
-To run it against the local compose database and auth emulator, from the repository root:
+To run the server with the local compose database and the auth emulator, do these steps from the repository root:
 
 ```sh
 npm run db:up
 npm run db:migrate
 ```
 
-then in bash:
+Then, in bash:
 
 ```sh
 DATABASE_URL='postgres://shelfkin:shelfkin@localhost:5432/shelfkin?sslmode=disable' \
@@ -105,7 +105,7 @@ FIREBASE_AUTH_EMULATOR_HOST=localhost:9099 \
 go -C api run .
 ```
 
-or in PowerShell:
+Or, in PowerShell:
 
 ```powershell
 $env:DATABASE_URL = 'postgres://shelfkin:shelfkin@localhost:5432/shelfkin?sslmode=disable'
@@ -114,19 +114,46 @@ $env:FIREBASE_AUTH_EMULATOR_HOST = 'localhost:9099'
 go -C api run .
 ```
 
-Change `5432` if you set `SHELFKIN_DB_PORT`, and `9099` if you set `SHELFKIN_AUTH_PORT`. Check it with `curl http://localhost:8080/health`, which returns `{"status":"ok"}`, or 503 with code `database_unavailable` if the database does not answer within 2s. The server starts even when the database is down. Logs are JSON lines on stdout: a `listening` line with the port, one `request` line per request (method, path, status, `duration_ms`), and a `stopped` line after shutdown. Ctrl+C (or SIGTERM) stops it gracefully: it stops accepting connections, gives in-flight requests up to 9s to finish, closes the database pool and exits 0.
+If you set `SHELFKIN_DB_PORT`, change `5432`. If you set `SHELFKIN_AUTH_PORT`, change `9099`.
+
+To check the server, run `curl http://localhost:8080/health`. The result is `{"status":"ok"}`. If the database does not reply in 2s, the result is 503 with the code `database_unavailable`. The server starts also when the database is down.
+
+The server writes logs as JSON lines on stdout:
+
+- One `listening` line with the port.
+- One `request` line for each request (method, path, status, `duration_ms`).
+- One `stopped` line after shutdown.
+
+To stop the server, push Ctrl+C (or send SIGTERM). The server then does these steps:
+
+1. It stops accepting connections.
+2. It gives in-flight requests a maximum of 9s to complete.
+3. It closes the database pool.
+4. It exits with code 0.
 
 #### Authentication
 
-Every endpoint except `GET /health` needs a Firebase ID token in an `Authorization: Bearer <token>` header. Without one, or with a token that is malformed, expired or issued for another project, the API returns 401 with code `unauthorized`. The first request from a Firebase user creates their Shelfkin user: the display name comes from the token's `name` claim, else the part of the email before `@`, else `Shelfkin user`, and the time zone starts as `UTC`. Later requests copy a changed email from the token but never overwrite the display name. `GET /me` returns the caller's profile and `PATCH /me` changes `displayName` and `timezone`.
+All endpoints, except `GET /health`, need a Firebase ID token in an `Authorization: Bearer <token>` header. If the token is missing, malformed, expired or from a different project, the API returns 401 with the code `unauthorized`.
 
-Tokens are verified with the Firebase Admin SDK, which caches Google's public keys; it does not check for revoked tokens, since ID tokens expire within an hour.
+The first request from a Firebase user creates the Shelfkin user:
+
+- The display name comes from the `name` claim of the token. If there is no `name` claim, it is the part of the email before `@`. If there is no email, it is `Shelfkin user`.
+- The time zone is `UTC` at the start.
+
+On subsequent requests, the API copies a changed email from the token. The API never writes over the display name. `GET /me` returns the profile of the caller. `PATCH /me` changes `displayName` and `timezone`.
+
+The Firebase Admin SDK checks the tokens. The SDK keeps the public keys of Google in a cache. The SDK does not check for revoked tokens, because ID tokens expire in one hour or less.
 
 #### Auth emulator
 
-Locally, and in tests and CI, the API uses the [Firebase Auth emulator](https://firebase.google.com/docs/emulator-suite/connect_auth), never a real Firebase project. It runs as the `auth` service in `compose.yaml` (`firebase-tools` pinned to an exact version, built into a small Node image), so you need neither Java nor a global `firebase-tools`. `npm run db:up` starts it together with Postgres; the first run builds the image, which takes a minute. It serves the demo project `demo-shelfkin` (the `demo-` prefix means it can never reach a real project) on `localhost:9099`, or the port in `SHELFKIN_AUTH_PORT`. Its users live in memory and disappear when it stops.
+Locally, in tests and in CI, the API uses the [Firebase Auth emulator](https://firebase.google.com/docs/emulator-suite/connect_auth). It never uses a real Firebase project.
 
-Create a test user and get an ID token (the emulator accepts any API key):
+- The emulator is the `auth` service in `compose.yaml`. It is `firebase-tools`, pinned to an exact version, in a small Node image. Thus, you do not need Java or a global `firebase-tools`.
+- `npm run db:up` starts the emulator together with Postgres. The first run builds the image. This takes about one minute.
+- The emulator serves the demo project `demo-shelfkin` on `localhost:9099`, or on the port in `SHELFKIN_AUTH_PORT`. The `demo-` prefix makes sure that the emulator cannot connect to a real project.
+- The emulator keeps its users in memory. The users are deleted when the emulator stops.
+
+To create a test user and get an ID token, use this command. The emulator accepts all API keys.
 
 ```sh
 curl -s -X POST 'http://localhost:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=any' \
@@ -134,7 +161,7 @@ curl -s -X POST 'http://localhost:9099/identitytoolkit.googleapis.com/v1/account
   -d '{"email":"sam@example.com","password":"password123","displayName":"Sam","returnSecureToken":true}'
 ```
 
-The response's `idToken` is valid for an hour. For a fresh one for the same user, call `accounts:signInWithPassword` with the same body (without `displayName`). Then, with the API running as above:
+The `idToken` in the response is valid for one hour. To get a new token for the same user, call `accounts:signInWithPassword` with the same body, without `displayName`. Then, with the API in operation as above, use the token:
 
 ```sh
 TOKEN='<the idToken>'
@@ -144,81 +171,117 @@ curl -s -X PATCH http://localhost:8080/me -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"timezone":"America/Toronto"}'
 ```
 
-In PowerShell, use `Invoke-RestMethod`, for example `$TOKEN = (Invoke-RestMethod -Method Post -Uri 'http://localhost:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=any' -ContentType 'application/json' -Body '{"email":"sam@example.com","password":"password123","displayName":"Sam","returnSecureToken":true}').idToken` and then `Invoke-RestMethod http://localhost:8080/me -Headers @{ Authorization = "Bearer $TOKEN" }`.
+In PowerShell, use `Invoke-RestMethod`. For example, use `$TOKEN = (Invoke-RestMethod -Method Post -Uri 'http://localhost:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=any' -ContentType 'application/json' -Body '{"email":"sam@example.com","password":"password123","displayName":"Sam","returnSecureToken":true}').idToken`. Then use `Invoke-RestMethod http://localhost:8080/me -Headers @{ Authorization = "Bearer $TOKEN" }`.
 
-The app uses the same emulator in development: see [Sign-in and the Auth emulator](app/README.md#sign-in-and-the-auth-emulator) for how to point it there (including from an Android emulator or a physical device). Password reset emails are not sent; the emulator prints each reset link in its log (`docker compose logs auth`) and lists it at `http://localhost:9099/emulator/v1/projects/demo-shelfkin/oobCodes`.
+The app uses the same emulator in development. To connect the app to the emulator, refer to [Sign-in and the Auth emulator](app/README.md#sign-in-and-the-auth-emulator). That section also tells you how to connect from an Android emulator or a physical device. The emulator does not send password reset emails. It writes each reset link in its log (`docker compose logs auth`). It also lists the link at `http://localhost:9099/emulator/v1/projects/demo-shelfkin/oobCodes`.
 
-Go tests that need an authenticated caller do not need the emulator: build the server with `authtest.NewVerifier()` (`api/internal/auth/authtest`) and send `authtest.Bearer(v.Issue(auth.Token{UID: "alice", Name: "Alice"}))` as the `Authorization` header. Only the integration tests that check real token verification use the emulator.
+Go tests that need an authenticated caller do not need the emulator. Build the server with `authtest.NewVerifier()` (`api/internal/auth/authtest`). Send `authtest.Bearer(v.Issue(auth.Token{UID: "alice", Name: "Alice"}))` as the `Authorization` header. Only the integration tests that check real token verification use the emulator.
 
 #### CORS
 
-The web app is served from a different origin than the API, so the API sends CORS headers. For a request whose `Origin` is in `CORS_ALLOWED_ORIGINS`, every response (including 4xx and 5xx errors, so the app can read the error body) carries `Access-Control-Allow-Origin` set to that origin and `Vary: Origin`. A preflight (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin gets 204, allowing the methods `GET`, `POST`, `PATCH` and `DELETE` and the headers `Authorization` and `Content-Type`, cached for 10 minutes. Requests from any other origin are still served but get no CORS headers, so the browser does not let the page read the response. `*` is never sent, because requests carry a bearer token; `Access-Control-Allow-Credentials` is not sent either, since auth does not use cookies.
+The web app and the API have different origins. Thus, the API sends CORS headers:
 
-Locally the default allows `npx expo start --web` on `http://localhost:8081`. If you run Expo web on another port or open it as `http://127.0.0.1:8081`, set `CORS_ALLOWED_ORIGINS` to that origin (setting it replaces the default, so list `http://localhost:8081` too if you still need it).
+- A request can have an `Origin` that is in `CORS_ALLOWED_ORIGINS`. For this request, all responses have `Access-Control-Allow-Origin` set to that origin, and `Vary: Origin`. This includes 4xx and 5xx errors, so that the app can read the error body.
+- A preflight request (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin gets 204. The response allows the methods `GET`, `POST`, `PATCH` and `DELETE` and the headers `Authorization` and `Content-Type`. The browser keeps this result for 10 minutes.
+- The API also serves requests from other origins, but it sends no CORS headers to them. Thus, the browser does not let the page read the response.
+- The API never sends `*`, because requests have a bearer token. The API does not send `Access-Control-Allow-Credentials`, because auth does not use cookies.
 
-For the production value, see [CORS in production](#cors-in-production).
+Locally, the default allows `npx expo start --web` on `http://localhost:8081`. You can start Expo web on a different port, or open it as `http://127.0.0.1:8081`. If you do this, set `CORS_ALLOWED_ORIGINS` to that origin. This value replaces the default. Thus, if you also need `http://localhost:8081`, put it in the list.
+
+For the production value, refer to [CORS in production](#cors-in-production).
 
 ### Expiry notification job
 
-`api/cmd/expiry-job` sends expiry push notifications. It runs once and exits, and runs hourly in production as a Cloud Run job (see [Expiry job in production](#expiry-job-in-production)). Each run handles every user with `push_enabled` and at least one push token whose local hour (from `users.timezone`, or UTC if that cannot be loaded) is 9, and sends them one push per household listing the items there that are not `out` and expire within 3 days (already expired ones included), via the [Expo Push API](https://docs.expo.dev/push-notifications/sending-notifications/). Each entry is announced to each user once per expiry date (recorded in `expiry_notifications`), so running it twice in the same hour sends nothing the second time. Each run also deletes `expiry_notifications` rows whose expiry date is more than 30 days ago.
+`api/cmd/expiry-job` sends expiry push notifications. It runs one time and then exits. In production, it runs each hour as a Cloud Run job (refer to [Expiry job in production](#expiry-job-in-production)).
 
-It reads `DATABASE_URL` and `LOG_LEVEL` like the API server (see [Running the API](#running-the-api)), plus:
+Each run does these steps:
 
-| Variable | Required | Default | What it is |
+1. It finds each user who has `push_enabled` and one or more push tokens, and whose local hour is 9. The local hour comes from `users.timezone`. If the job cannot load the time zone, it uses UTC.
+2. For each household of the user, it sends one push. The push lists the items in that household that are not `out` and that expire in 3 days or less. Items that are already expired are included. The job sends the push through the [Expo Push API](https://docs.expo.dev/push-notifications/sending-notifications/).
+3. It deletes the `expiry_notifications` rows with an expiry date that is more than 30 days ago.
+
+The job tells each user about each entry one time for each expiry date. The job records this in `expiry_notifications`. Thus, if you run the job two times in the same hour, the second run sends nothing.
+
+The job uses `DATABASE_URL` and `LOG_LEVEL` the same as the API server (refer to [Running the API](#running-the-api)). It also uses these variables:
+
+| Variable | Required | Default | Description |
 |---|---|---|---|
-| `EXPO_PUSH_URL` | No | `https://exp.host/--/api/v2/push/send` | Expo's push endpoint. Override it to point at a fake server |
-| `EXPO_ACCESS_TOKEN` | No | None | Sent as a bearer token when set (Expo's enhanced push security). Never logged |
+| `EXPO_PUSH_URL` | No | `https://exp.host/--/api/v2/push/send` | The push endpoint of Expo. To use a fake server, change this value |
+| `EXPO_ACCESS_TOKEN` | No | None | When you set it, the job sends it as a bearer token (the enhanced push security of Expo). The job never logs it |
 
 Flags:
 
-| Flag | What it does |
+| Flag | Result |
 |---|---|
-| `--now 2026-10-27T13:00:00Z` | Run as of this time (RFC 3339) instead of now, to test or replay a run. 13:00 UTC in late October is 9:00 in Toronto |
-| `--dry-run` | Log each push that would be sent (user, household, title, body) and how many old rows would be deleted. Sends nothing and writes nothing |
+| `--now 2026-10-27T13:00:00Z` | Runs the job as of this time (RFC 3339), not as of now. Use it to test or replay a run. At the end of October, 13:00 UTC is 9:00 in Toronto |
+| `--dry-run` | Logs each push that the job would send (user, household, title, body). Logs the number of old rows that the job would delete. Sends nothing and writes nothing |
 
-To try it against the local compose database without sending anything, in bash:
+To try the job with the local compose database, and send nothing, use this command in bash:
 
 ```sh
 DATABASE_URL='postgres://shelfkin:shelfkin@localhost:5432/shelfkin?sslmode=disable' go -C api run ./cmd/expiry-job --dry-run --now 2026-10-27T13:00:00Z
 ```
 
-or in PowerShell:
+Or, in PowerShell:
 
 ```powershell
 $env:DATABASE_URL = 'postgres://shelfkin:shelfkin@localhost:5432/shelfkin?sslmode=disable'; go -C api run ./cmd/expiry-job --dry-run --now 2026-10-27T13:00:00Z
 ```
 
-Without `--dry-run` it sends real pushes to the tokens in the database. Logs are JSON lines on stdout and never contain push tokens; outside dry runs they contain no item names either. Every run ends with one `expiry job finished` line with `users_processed`, `pushes_sent` (messages Expo accepted, one per household per device) and `failures` (users whose processing failed). The process exits 1 if any user failed, and 0 otherwise. A failure for one user (a database error, an Expo error after 3 retries of HTTP 429 or 5xx, or every token rejected) does not stop the others; that user's entries are not recorded and are tried again at their next 9am. Tokens Expo reports as `DeviceNotRegistered` are deleted. All database access runs as `shelfkin_app` through `api/internal/dbtx`, as the user being processed, so row-level security applies.
+Without `--dry-run`, the job sends real pushes to the tokens in the database.
+
+The job writes logs as JSON lines on stdout. The logs never contain push tokens. Outside dry runs, the logs also contain no item names. Each run ends with one `expiry job finished` line. This line has these fields:
+
+- `users_processed`
+- `pushes_sent`: the number of messages that Expo accepted. This is one message for each household on each device.
+- `failures`: the number of users that the job could not process.
+
+If one or more users failed, the process exits with code 1. If not, it exits with code 0.
+
+A failure for one user does not stop the job for the other users. A failure can be a database error, an Expo error after 3 retries of HTTP 429 or 5xx, or a rejection of all tokens. The job does not record the entries of that user. It tries them again at the next 9am of the user.
+
+The job deletes the tokens that Expo reports as `DeviceNotRegistered`.
+
+All database access uses the `shelfkin_app` role through `api/internal/dbtx`, as the user that the job processes. Thus, row-level security applies.
 
 ### API spec and generated code
 
-The API contract lives in one file, [`openapi/openapi.yaml`](openapi/openapi.yaml). Its `info.description` lists the shared conventions (IDs, timestamps, dates, error format, auth). Generated code:
+The API contract is in one file, [`openapi/openapi.yaml`](openapi/openapi.yaml). Its `info.description` lists the shared conventions (IDs, timestamps, dates, error format, auth). Generated code:
 
-| Generated file | Generated from | Generator |
+| Generated file | Source | Generator |
 |---|---|---|
-| `api/internal/openapi/openapi.gen.go` | `openapi/openapi.yaml` | [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen) v2: models and a strict server interface for `net/http`, configured by `api/oapi-codegen.yaml` |
+| `api/internal/openapi/openapi.gen.go` | `openapi/openapi.yaml` | [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen) v2: models and a strict server interface for `net/http`. `api/oapi-codegen.yaml` is the configuration |
 | `app/src/api/schema.ts` | `openapi/openapi.yaml` | [openapi-typescript](https://openapi-ts.dev/): TypeScript types for paths, operations and schemas |
-| `api/internal/db/*.go` (package `db`) | SQL queries in `api/db/queries/`, checked against the schema in `api/db/migrations/` | [sqlc](https://sqlc.dev/): type-safe Go functions using pgx/v5, configured by `api/sqlc.yaml` |
+| `api/internal/db/*.go` (package `db`) | The SQL queries in `api/db/queries/`, checked against the schema in `api/db/migrations/` | [sqlc](https://sqlc.dev/): type-safe Go functions that use pgx/v5. `api/sqlc.yaml` is the configuration |
 
-After changing the spec, a query or a migration, regenerate everything from the repository root and commit the result:
+After you change the spec, a query or a migration, generate all the code again from the repository root. Then commit the result:
 
 ```sh
 npm run generate
 ```
 
-**Do not edit generated files by hand**; change the spec or the queries and regenerate instead. `npm test` fails, naming the stale files, if a generated file does not match its source, and also if `api/internal/db/` holds a file sqlc does not generate (`npm run generate` deletes such files). Generator versions are pinned (oapi-codegen and sqlc through the `tool` directive in `api/go.mod`, openapi-typescript as an exact devDependency of the app), so no global installs are needed, but `npm --prefix app install` must have been run. sqlc builds from source with `go tool sqlc` and needs no cgo: without cgo (the default on Windows) it parses PostgreSQL with a WebAssembly build of the Postgres parser, so it runs on Windows and Linux alike.
+**Do not edit generated files manually.** Change the spec or the queries and generate the code again.
 
-Queries go in `api/db/queries/*.sql`, each starting with a sqlc annotation such as `-- name: Ping :one`. sqlc reads only the `-- +goose Up` sections of the migrations.
+`npm test` fails in these conditions, and it gives the names of the stale files:
+
+- A generated file is not the same as its source.
+- `api/internal/db/` has a file that sqlc does not generate. (`npm run generate` deletes these files.)
+
+The generator versions are pinned. oapi-codegen and sqlc use the `tool` directive in `api/go.mod`. openapi-typescript is an exact devDependency of the app. Thus, you do not need global installs. But you must run `npm --prefix app install` first.
+
+sqlc builds from source with `go tool sqlc` and does not need cgo. Without cgo (the default on Windows), sqlc parses PostgreSQL with a WebAssembly build of the Postgres parser. Thus, sqlc operates on Windows and on Linux.
+
+Put queries in `api/db/queries/*.sql`. Start each query with a sqlc annotation, for example `-- name: Ping :one`. sqlc reads only the `-- +goose Up` sections of the migrations.
 
 ### Tests
 
-Run every test suite from the repository root:
+To run all test suites, use this command from the repository root:
 
 ```sh
 npm test
 ```
 
-Or run one side:
+To run one suite, use one of these commands:
 
 ```sh
 npm run check:generated  # generated code matches openapi/openapi.yaml
@@ -229,40 +292,61 @@ npm run test:app         # Jest in app/
 
 ## Production
 
-How the production GCP and Firebase project is set up, deployed and operated. You only need this if you own or maintain a production instance.
+This section tells you how to set up, deploy and operate the production GCP and Firebase project. You need this section only if you own or maintain a production instance.
 
 1. Create the project and its resources with Terraform ([Infrastructure](#infrastructure)).
 2. Copy the Terraform outputs into GitHub Actions and EAS ([Outputs](#outputs-to-github-actions-and-eas-variables)).
-3. Deploy the API and the web app (automatic on every green push to `main`: [Deploying the API](#deploying-the-api), [Deploying the web app](#deploying-the-web-app)).
+3. Deploy the API and the web app. This occurs automatically after each push to `main` that passes CI ([Deploying the API](#deploying-the-api), [Deploying the web app](#deploying-the-web-app)).
 4. Build and release the mobile apps ([Mobile releases](#mobile-releases)).
 5. Operate the hourly expiry job ([Expiry job in production](#expiry-job-in-production)).
 
 ### Infrastructure
 
-The production GCP and Firebase project is defined in Terraform under `infra/`: Cloud SQL for PostgreSQL 18, Secret Manager, Artifact Registry, the `shelfkin-api` Cloud Run service and the `shelfkin-migrate` and `shelfkin-expiry-job` jobs, the Cloud Scheduler job that runs the expiry job hourly, the expiry job's alerts (Cloud Monitoring), service accounts, Workload Identity Federation for GitHub Actions, Firebase (Auth, Hosting and the web, Android and Apple apps) and a billing budget. `terraform apply` against an empty project (after the one-time bootstrap below) recreates all of it. Apply from a developer machine, never from CI.
+The Terraform code in `infra/` defines the production GCP and Firebase project. It contains these resources:
+
+- Cloud SQL for PostgreSQL 18
+- Secret Manager
+- Artifact Registry
+- The `shelfkin-api` Cloud Run service, and the `shelfkin-migrate` and `shelfkin-expiry-job` jobs
+- The Cloud Scheduler job that runs the expiry job each hour
+- The alerts of the expiry job (Cloud Monitoring)
+- Service accounts
+- Workload Identity Federation for GitHub Actions
+- Firebase (Auth, Hosting, and the web, Android and Apple apps)
+- A billing budget
+
+After the one-time bootstrap below, `terraform apply` on an empty project creates all of these resources again. Apply from a developer computer. Do not apply from CI.
 
 Fixed values:
 
-| What | Value |
+| Item | Value |
 |---|---|
-| Region (every regional resource) | `us-central1` |
-| Firebase Hosting site ID | `shelfkin-5da75` (served at `https://shelfkin-5da75.web.app`). `shelfkin` was already taken |
+| Region (all regional resources) | `us-central1` |
+| Firebase Hosting site ID | `shelfkin-5da75` (served at `https://shelfkin-5da75.web.app`). The ID `shelfkin` was already in use |
 | iOS bundle identifier and Android package | `com.marboleda.shelfkin` |
 | Terraform | 1.14.3 (pinned in `infra/versions.tf`) |
 
-If the Hosting site ID is taken when first applied, pick another, then update `terraform.tfvars` and this table.
+If the Hosting site ID is already in use at the first apply, select a different ID. Then update `terraform.tfvars` and this table.
 
 #### Prerequisites
 
-- A Google account with Owner on the target project, or permission to create one
-- Billing Account User on the billing account (to link it) and Billing Account Costs Manager or Administrator (to create the budget)
-- [gcloud CLI](https://cloud.google.com/sdk/docs/install) and [Terraform 1.14.3](https://developer.hashicorp.com/terraform/install)
-- `bash` and `curl` 7.76 or later on `PATH` (the email-privacy `PATCH` uses `curl --fail-with-body`, which older versions reject with an "unknown option" error), and `gcloud` logged in with `gcloud auth login` (not only application-default credentials). `terraform apply` runs a bash script that turns on email enumeration protection with `curl` and `gcloud auth print-access-token` (see [Email enumeration protection](#email-enumeration-protection)). Current macOS and Linux have both (check with `curl --version`; macOS 11 ships 7.64, which is too old). On Windows, install [Git for Windows](https://git-scm.com/download/win) and run `terraform` from Git Bash, so `bash` is Git's and not WSL's `C:\Windows\System32\bash.exe` (which cannot see the Windows `gcloud`)
-- Admin on `marboleda/shelfkin`, to add the GitHub Actions variables. No repository secrets are needed
+- A Google account with the Owner role on the target project, or with permission to create a project.
+- The Billing Account User role on the billing account (to link it). The Billing Account Costs Manager or Administrator role (to create the budget).
+- The [gcloud CLI](https://cloud.google.com/sdk/docs/install) and [Terraform 1.14.3](https://developer.hashicorp.com/terraform/install).
+- `bash` and `curl` 7.76 or later on `PATH`, and `gcloud` logged in with `gcloud auth login` (application-default credentials alone are not sufficient).
+  - `terraform apply` runs a bash script. This script turns on email enumeration protection with `curl` and `gcloud auth print-access-token` (refer to [Email enumeration protection](#email-enumeration-protection)).
+  - The email-privacy `PATCH` uses `curl --fail-with-body`. Older versions of curl reject this option with an "unknown option" error.
+  - Current macOS and Linux have the two tools. To check, use `curl --version`. macOS 11 has 7.64, which is too old.
+  - On Windows, install [Git for Windows](https://git-scm.com/download/win) and run `terraform` from Git Bash. This makes sure that `bash` is the Git version and not the WSL version, `C:\Windows\System32\bash.exe`. The WSL version cannot find the Windows `gcloud`.
+- The Admin role on `marboleda/shelfkin`, to add the GitHub Actions variables. You do not need repository secrets.
 
 #### One-time bootstrap
 
-These steps are not done by Terraform: the project and its billing link must exist before anything can be created in it, the Firebase terms are accepted by a person, and Terraform cannot keep its state in a bucket it has not created yet.
+Terraform does not do these steps, for these reasons:
+
+- The project and its billing link must exist before Terraform can create resources in the project.
+- A person must accept the Firebase terms.
+- Terraform cannot keep its state in a bucket that it did not create yet.
 
 ```sh
 PROJECT_ID=shelfkin-prod            # your project ID
@@ -284,7 +368,7 @@ gcloud storage buckets create "gs://$PROJECT_ID-tfstate" \
 gcloud storage buckets update "gs://$PROJECT_ID-tfstate" --versioning
 ```
 
-3. Accept the Firebase terms once with the same Google account: open the [Firebase console](https://console.firebase.google.com/) and follow the prompt (you do not need to create a project there).
+3. Accept the Firebase terms one time with the same Google account. Open the [Firebase console](https://console.firebase.google.com/) and obey the prompt. You do not need to create a project in the console.
 
 #### Init, plan and apply
 
@@ -296,13 +380,15 @@ terraform plan
 terraform apply
 ```
 
-Running `terraform plan` again after an apply should show "No changes" (check this on the first apply after a change to `infra/`). The Cloud Run service and jobs are created with a public placeholder image; deploys (#38) replace it and Terraform ignores image changes, so an apply never rolls a deploy back.
+After an apply, run `terraform plan` again. It must show "No changes". Check this at the first apply after a change to `infra/`.
 
-CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` and `terraform test` (all providers mocked) with no credentials. Run the same locally from `infra/`.
+Terraform creates the Cloud Run service and jobs with a public placeholder image. The deploys (#38) replace this image. Terraform ignores image changes. Thus, an apply never rolls back a deploy.
+
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` and `terraform test` (with all providers mocked). These commands need no credentials. You can run the same commands locally from `infra/`.
 
 #### Outputs to GitHub Actions and EAS variables
 
-`terraform output` prints these. Copy them into the repository's Actions **variables** (Settings > Secrets and variables > Actions > Variables) and the EAS environment variables:
+`terraform output` shows these values. Copy them into the Actions **variables** of the repository (Settings > Secrets and variables > Actions > Variables) and into the EAS environment variables:
 
 | Output | GitHub Actions variable | EAS environment variable |
 |---|---|---|
@@ -315,20 +401,29 @@ CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform vali
 | `firebase_web_config.apiKey` | `EXPO_PUBLIC_FIREBASE_API_KEY` (#39) | `EXPO_PUBLIC_FIREBASE_API_KEY` (#41) |
 | `firebase_web_config.authDomain` | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` (#39) | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` (#41) |
 | `firebase_web_config.projectId` | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` (#39) | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` (#41) |
-| `firebase_android_app_id` | | `google-services.json` file variable (#41), downloaded with `firebase apps:sdkconfig android <id>` |
-| `firebase_apple_app_id` | | Not needed by the app: it signs in with the Firebase JS SDK, and iOS push goes through APNs with the key stored in EAS (see [Mobile releases](#mobile-releases)) |
+| `firebase_android_app_id` | | `google-services.json` file variable (#41). Download it with `firebase apps:sdkconfig android <id>` |
+| `firebase_apple_app_id` | | The app does not need it. The app signs in with the Firebase JS SDK. iOS push uses APNs with the key that is stored in EAS (refer to [Mobile releases](#mobile-releases)) |
 
-`artifact_registry_repository` (the image path prefix), `cloudsql_connection_name` and `hosting_url` are for reference: #38 derives image names from the project and region variables. The Firebase web API key is not a secret; it ships in the web bundle.
+`artifact_registry_repository` (the prefix of the image path), `cloudsql_connection_name` and `hosting_url` are for reference only. #38 makes the image names from the project and region variables. The Firebase web API key is not a secret. It is in the web bundle.
 
 Notes for the workflows and the app:
 
-- Workload Identity only issues tokens to `marboleda/shelfkin` workflows on `refs/heads/main` triggered by `workflow_run` or `workflow_dispatch` (the deploy triggers of #38 and #39). A deploy workflow with any other trigger, such as `push` or `pull_request_target`, cannot authenticate; widen the condition in `infra/wif.tf` if one is needed.
-- The `authDomain` output is Firebase's default `<project_id>.firebaseapp.com`, which is **not** in the authorized domains (those are exactly `<hosting_site_id>.web.app`, `<hosting_site_id>.firebaseapp.com` and `localhost`). Decision (#39): the web build uses this default `authDomain` as is (`EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` = `firebase_web_config.authDomain`). That is fine because the app only uses email/password (`signInWithEmailAndPassword`, `createUserWithEmailAndPassword`, and `sendPasswordResetEmail` with no `continueUrl`), with no popup or redirect sign-in, so the auth domain is never loaded as a page from the site. Adding a popup or redirect provider (Google, Apple) would need this revisited: either use `<hosting_site_id>.firebaseapp.com` as `authDomain` or add the default domain to `authorized_domains` in `infra/firebase.tf`.
-- Do not click "Get started" under Hosting in the Firebase console: it can create a default site named after the project and add its domains to the authorized domains. If a plan ever shows a change to `authorized_domains`, apply restores the list.
+- Workload Identity gives tokens only to `marboleda/shelfkin` workflows on `refs/heads/main` that start from `workflow_run` or `workflow_dispatch` (the deploy triggers of #38 and #39). A deploy workflow with a different trigger, for example `push` or `pull_request_target`, cannot authenticate. If you need a different trigger, change the condition in `infra/wif.tf`.
+- The `authDomain` output is the Firebase default, `<project_id>.firebaseapp.com`. This domain is **not** in the authorized domains. The authorized domains are exactly `<hosting_site_id>.web.app`, `<hosting_site_id>.firebaseapp.com` and `localhost`.
+  - Decision (#39): the web build uses this default `authDomain` without change (`EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` = `firebase_web_config.authDomain`).
+  - This is satisfactory because the app uses only email and password (`signInWithEmailAndPassword`, `createUserWithEmailAndPassword`, and `sendPasswordResetEmail` with no `continueUrl`). The app has no popup or redirect sign-in. Thus, the site never loads the auth domain as a page.
+  - If you add a popup or redirect provider (Google, Apple), examine this decision again. Use `<hosting_site_id>.firebaseapp.com` as `authDomain`, or add the default domain to `authorized_domains` in `infra/firebase.tf`.
+- Do not click "Get started" under Hosting in the Firebase console. This can create a default site with the name of the project and add its domains to the authorized domains. If a plan shows a change to `authorized_domains`, the apply puts the list back to its correct value.
 
 #### IAM: Owner and Editor
 
-Every member with `roles/owner` or `roles/editor` should be either a human admin (`user:`) or a Google-managed service agent that GCP grants automatically. Terraform grants Owner or Editor to none of the service accounts it creates, and it removes Editor from the Compute Engine default service account (`<project_number>-compute@developer.gserviceaccount.com`) if enabling an API creates it. After an apply, `gcloud projects get-iam-policy` still shows `roles/editor` for the **Google APIs Service Agent**, `<project_number>@cloudservices.gserviceaccount.com`. GCP grants it on every project and uses it to run internal Google processes for you. Google's docs say not to remove or change it, because that breaks managed instance groups, autoscaling and other services ([Compute Engine service accounts](https://cloud.google.com/compute/docs/access/service-accounts#google_apis_service_agent), [Service agents](https://cloud.google.com/iam/docs/service-agents)), so Terraform leaves it alone. To check after an apply, list the Owner and Editor members and confirm each is a `user:` or a Google-managed agent:
+Each member with `roles/owner` or `roles/editor` must be a human admin (`user:`) or a Google-managed service agent that GCP adds automatically.
+
+- Terraform does not give Owner or Editor to the service accounts that it creates.
+- When an API is enabled, GCP can create the Compute Engine default service account (`<project_number>-compute@developer.gserviceaccount.com`). Terraform removes Editor from this account.
+- After an apply, `gcloud projects get-iam-policy` still shows `roles/editor` for the **Google APIs Service Agent**, `<project_number>@cloudservices.gserviceaccount.com`. GCP adds this agent to all projects and uses it to run internal Google processes for you. The Google documentation tells you not to remove or change it, because this breaks managed instance groups, autoscaling and other services ([Compute Engine service accounts](https://cloud.google.com/compute/docs/access/service-accounts#google_apis_service_agent), [Service agents](https://cloud.google.com/iam/docs/service-agents)). Thus, Terraform does not change it.
+
+To check after an apply, list the Owner and Editor members. Make sure that each member is a `user:` or a Google-managed agent:
 
 ```sh
 gcloud projects get-iam-policy "$PROJECT_ID" --flatten=bindings --filter='bindings.role:(roles/owner OR roles/editor)' --format='table(bindings.role, bindings.members)'
@@ -336,9 +431,9 @@ gcloud projects get-iam-policy "$PROJECT_ID" --flatten=bindings --filter='bindin
 
 #### Auth request logs
 
-Identity Platform request logging is on (`monitoring.request_logging` in `infra/firebase.tf`), so every Firebase Auth API request is written to Cloud Logging in the project, including failed ones. This is the record of sign-in attempts by **disabled accounts**: the app shows them "Email or password is incorrect", the same as a wrong password, and logs nothing itself.
+Identity Platform request logging is on (`monitoring.request_logging` in `infra/firebase.tf`). Thus, Cloud Logging in the project records all Firebase Auth API requests, including failed requests. These logs are the record of sign-in attempts by **disabled accounts**. For these attempts, the app shows "Email or password is incorrect", the same as for an incorrect password. The app itself logs nothing.
 
-**Finding disabled-account attempts.** In [Logs Explorer](https://console.cloud.google.com/logs/query) for the project, run:
+**Finding disabled-account attempts.** In [Logs Explorer](https://console.cloud.google.com/logs/query) for the project, run this query:
 
 ```
 resource.type="identitytoolkit_project"
@@ -346,7 +441,7 @@ log_id("identitytoolkit.googleapis.com/requests")
 "USER_DISABLED"
 ```
 
-Then narrow it to sign-ins. In a real entry `jsonPayload.methodName` is `google.cloud.identitytoolkit.v1.AuthenticationService.SignInWithPassword` and `jsonPayload.status` is `{code: 3, message: "USER_DISABLED"}` (confirmed in production on #86):
+Then, to find only sign-ins, use the query below. In a real entry, `jsonPayload.methodName` is `google.cloud.identitytoolkit.v1.AuthenticationService.SignInWithPassword` and `jsonPayload.status` is `{code: 3, message: "USER_DISABLED"}` (confirmed in production on #86):
 
 ```
 resource.type="identitytoolkit_project"
@@ -355,11 +450,16 @@ jsonPayload.methodName:"SignInWithPassword"
 jsonPayload.status.message:"USER_DISABLED"
 ```
 
-Firebase returns `USER_DISABLED` for a disabled account whatever password is given, correct or not, even with [email enumeration protection](#email-enumeration-protection) on. So someone calling the Auth REST API directly can tell that a disabled account exists. Firebase controls this, not Shelfkin. The app UI does not reveal it: it shows "Email or password is incorrect" either way.
+For a disabled account, Firebase returns `USER_DISABLED` for all passwords, correct or incorrect. This occurs also when [email enumeration protection](#email-enumeration-protection) is on. Thus, a person who calls the Auth REST API directly can find out that a disabled account exists. Firebase controls this behavior, not Shelfkin. The app UI does not show this information. It shows "Email or password is incorrect" in the two cases.
 
-**Checking it in production.** In the Firebase console (Authentication > Users), add a throwaway user and disable it. Sign in with it on the production web app at `https://shelfkin-5da75.web.app` (see [Deploying the web app](#deploying-the-web-app)): the screen shows "Email or password is incorrect". Within a few minutes the query above shows the entry with the user's email. Then delete the throwaway user.
+**Checking it in production.**
 
-To check without a browser, send the same request the Firebase JS SDK makes, with the web API key (`firebase_web_config.apiKey`, see [Outputs](#outputs-to-github-actions-and-eas-variables)):
+1. In the Firebase console (Authentication > Users), add a temporary user and disable it.
+2. Sign in with this user on the production web app at `https://shelfkin-5da75.web.app` (refer to [Deploying the web app](#deploying-the-web-app)). The screen shows "Email or password is incorrect".
+3. Make sure that, in a few minutes, the query above shows the entry with the email of the user.
+4. Delete the temporary user.
+
+To check without a browser, send the same request that the Firebase JS SDK sends. Use the web API key (`firebase_web_config.apiKey`, refer to [Outputs](#outputs-to-github-actions-and-eas-variables)):
 
 ```sh
 curl -sS -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$WEB_API_KEY" \
@@ -368,15 +468,19 @@ curl -sS -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithP
 # "message": "USER_DISABLED"
 ```
 
-**Cost.** Request logs go to the `_Default` log bucket, which keeps them for 30 days. Cloud Logging includes 50 GiB per project per month for free, then charges per GiB ingested. Shelfkin's Auth traffic is far below that, but every Auth request is logged: sign-in, sign-up, token refresh and account lookup. If the volume ever matters, add an exclusion filter to the `_Default` sink that drops successful `identitytoolkit.googleapis.com/requests` entries and keeps only errors.
+**Cost.** The request logs go to the `_Default` log bucket. This bucket keeps them for 30 days. Cloud Logging gives 50 GiB for each project each month free of charge. After that, it charges for each GiB that it receives. The Auth traffic of Shelfkin is much less than that. But Cloud Logging records all Auth requests: sign-in, sign-up, token refresh and account lookup. If the volume becomes a problem, add an exclusion filter to the `_Default` sink. Make the filter remove successful `identitytoolkit.googleapis.com/requests` entries and keep only the errors.
 
-**PII.** Each entry contains the user's email address and the caller's IP address. `jsonPayload.request` holds the email (and `returnSecureToken`) but **no password**, and `requestMetadata` holds the caller IP (confirmed in production on #86). Anyone with `roles/logging.viewer` (or Owner or Editor) on the project can read the entries. They are deleted after the 30-day retention, and nothing exports them anywhere else.
+**PII.** Each entry contains the email address of the user and the IP address of the caller. `jsonPayload.request` contains the email (and `returnSecureToken`), but **no password**. `requestMetadata` contains the IP of the caller (confirmed in production on #86). All persons with `roles/logging.viewer` (or Owner or Editor) on the project can read the entries. Cloud Logging deletes the entries after the 30-day retention. No process exports them to a different location.
 
 #### Email enumeration protection
 
-Email enumeration protection ("improved email privacy") is on, so Firebase's sign-in and password reset responses do not reveal whether an email has an account: a wrong password and an unknown email both return `auth/invalid-credential`, and a password reset succeeds for unknown emails. Sign-up still says when an email is taken (`auth/email-already-in-use`); that is accepted.
+Email enumeration protection ("improved email privacy") is on. Thus, the sign-in and password reset responses of Firebase do not show if an email has an account:
 
-The Google provider has no argument for this setting, so `terraform_data.email_privacy` in `infra/firebase.tf` sets it with a `PATCH` to the Identity Toolkit admin API when it is first created (or its project changes). Terraform does **not** read the setting back, so it will not notice if someone turns protection off in the console. Check it after the first apply, and whenever in doubt:
+- An incorrect password and an unknown email both return `auth/invalid-credential`.
+- A password reset is successful for unknown emails.
+- Sign-up still tells you when an email is already in use (`auth/email-already-in-use`). This is accepted.
+
+The Google provider has no argument for this setting. Thus, `terraform_data.email_privacy` in `infra/firebase.tf` sets it with a `PATCH` to the Identity Toolkit admin API. It does this when Terraform first creates it, or when its project changes. Terraform does **not** read the setting back. Thus, Terraform does not find out if a person turns off the protection in the console. Check the setting after the first apply, and each time that you are not sure:
 
 ```sh
 curl -sS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
@@ -385,32 +489,43 @@ curl -sS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
 # "emailPrivacyConfig": { "enableImprovedEmailPrivacy": true }
 ```
 
-If it shows `false` or no `emailPrivacyConfig`, run the `PATCH` again with `terraform apply -replace='terraform_data.email_privacy[0]'`.
+If the result shows `false`, or shows no `emailPrivacyConfig`, run the `PATCH` again with `terraform apply -replace='terraform_data.email_privacy[0]'`.
 
-The `email_privacy_patch` variable only exists so the offline `terraform test` never runs the `PATCH`. Leave it at its default (`true`) in `terraform.tfvars`.
+The `email_privacy_patch` variable exists only to make sure that the offline `terraform test` never runs the `PATCH`. Keep its default value (`true`) in `terraform.tfvars`.
 
 #### Rotating the database passwords
 
-The passwords of `shelfkin_api` and `shelfkin_migrator` are generated by Terraform and kept only in Secret Manager (`api-database-url`, `migrator-database-url`) and the Terraform state.
+Terraform generates the passwords of `shelfkin_api` and `shelfkin_migrator`. The passwords are kept only in Secret Manager (`api-database-url`, `migrator-database-url`) and in the Terraform state.
 
-**`shelfkin_api`.** There is no Cloud SQL user for it (see [Database roles](#database-roles-in-production)), so the apply only replaces the `api-database-url` version. Run Deploy API by hand **straight after**:
+**`shelfkin_api`.** This role has no Cloud SQL user (refer to [Database roles](#database-roles-in-production)). Thus, the apply only replaces the `api-database-url` version. Run Deploy API manually **immediately after** the apply:
 
 ```sh
 terraform -chdir=infra apply -replace=random_password.api
 gh workflow run deploy-api.yml --ref main
 ```
 
-That deploy's migrate job cannot log in with the new URL (`28P01`), so it sets the new password on `shelfkin_api` (as a SCRAM verifier) and prints `Set a new password for shelfkin_api`, checks the login (`Checked: shelfkin_api can log in`), and then the workflow deploys `shelfkin-api`. Cloud Run reads `latest` secret versions when an instance starts, so instances of the new revision use the new password.
+The migrate job of that deploy cannot log in with the new URL (`28P01`). Thus, the job does these steps:
 
-**Accepted gap (v1):** rotation causes a short outage. Between the apply and the migrate job, new API instances and expiry job runs get the new URL while the role still has the old password, so they cannot connect. Between the `ALTER ROLE` and the new revision, the old instances still hold the old password and cannot open new connections. Rotating without an outage would need two logins used in turn, which is not planned.
+1. It sets the new password on `shelfkin_api` (as a SCRAM verifier) and shows `Set a new password for shelfkin_api`.
+2. It checks the login and shows `Checked: shelfkin_api can log in`.
+3. The workflow then deploys `shelfkin-api`.
 
-**Is there a new revision?** Cloud Run creates a revision only when the service's revision template changes, and the deploy changes only the image. The workflow builds the image again on a fresh runner and deploys it by digest; the build records its creation time in the image config, so the digest, and with it the template, normally differs from the serving one. Do not rely on that: after the deploy, check that the newest revision was created after the rotation:
+Cloud Run reads the `latest` secret versions when an instance starts. Thus, the instances of the new revision use the new password.
+
+**Accepted gap (v1):** rotation causes a short outage.
+
+- Between the apply and the migrate job, new API instances and expiry job runs get the new URL, but the role still has the old password. Thus, they cannot connect.
+- Between the `ALTER ROLE` and the new revision, the old instances still have the old password. Thus, they cannot open new connections.
+
+To rotate without an outage, you need two logins that you use alternately. This is not planned.
+
+**Is there a new revision?** Cloud Run creates a revision only when the revision template of the service changes. The deploy changes only the image. The workflow builds the image again on a new runner and deploys it by digest. The build records its creation time in the image config. Thus, the digest (and the template) is usually different from the digest that serves now. Do not rely on this. After the deploy, make sure that the newest revision was created after the rotation:
 
 ```sh
 gcloud run revisions list --service shelfkin-api --region "$REGION" --limit 3   # see the CREATED column
 ```
 
-If no new revision was created, start one by deploying the same image by its tag instead of its digest. The image string changes, so Cloud Run creates a revision, and Terraform ignores the image (see `infra/run.tf`), so `terraform plan` still shows "No changes". The next regular deploy goes back to the digest:
+If no new revision was created, deploy the same image by its tag, not by its digest. The image string changes, so Cloud Run creates a revision. Terraform ignores the image (refer to `infra/run.tf`), so `terraform plan` still shows "No changes". The next usual deploy uses the digest again:
 
 ```sh
 gcloud run deploy shelfkin-api --region "$REGION" --quiet \
@@ -418,66 +533,77 @@ gcloud run deploy shelfkin-api --region "$REGION" --quiet \
 gcloud run services update-traffic shelfkin-api --region "$REGION" --to-latest --quiet
 ```
 
-**`shelfkin_migrator`** is still a Cloud SQL built-in user, so rotating it is unchanged:
+**`shelfkin_migrator`** is still a Cloud SQL built-in user. Thus, the rotation procedure for it has not changed:
 
 ```sh
 terraform -chdir=infra apply -replace=random_password.migrator
 ```
 
-This sets the new password on the Cloud SQL user and replaces the `migrator-database-url` version. `shelfkin-migrate` reads the latest version on every execution, so it needs nothing more. Never run `gcloud sql users set-password` for `shelfkin_migrator`: the secret would no longer match.
+This command sets the new password on the Cloud SQL user and replaces the `migrator-database-url` version. `shelfkin-migrate` reads the latest version at each execution. Thus, you do not have to do more steps. Do not run `gcloud sql users set-password` for `shelfkin_migrator`. If you do, the secret will not agree with the password.
 
 #### Destroying
 
-Cloud SQL has deletion protection on, so `terraform destroy` fails until it is turned off. Set both `deletion_protection = false` and `settings.deletion_protection_enabled = false` in `infra/database.tf`, run `terraform apply`, then `terraform destroy`. This deletes the database and its backups. A deleted Workload Identity pool keeps its ID reserved for 30 days. The state bucket, the project and its billing link are not managed by Terraform.
+Cloud SQL has deletion protection on. Thus, `terraform destroy` fails until you turn it off. Do these steps:
+
+1. Set `deletion_protection = false` and `settings.deletion_protection_enabled = false` in `infra/database.tf`.
+2. Run `terraform apply`.
+3. Run `terraform destroy`.
+
+This deletes the database and its backups. After you delete a Workload Identity pool, its ID stays reserved for 30 days. Terraform does not manage the state bucket, the project or its billing link.
 
 ### Deploying the web app
 
-`.github/workflows/deploy-web.yml` builds the Expo web app with `npx expo export --platform web` and publishes `app/dist` to Firebase Hosting, at `https://shelfkin-5da75.web.app` (and `https://shelfkin-5da75.firebaseapp.com`). It authenticates with Workload Identity Federation as `github-deployer`, the same as [Deploying the API](#deploying-the-api), and uses no Firebase CI token, key or secret. `firebase-tools` is pinned in the workflow (`FIREBASE_TOOLS_VERSION`).
+`.github/workflows/deploy-web.yml` builds the Expo web app with `npx expo export --platform web`. It then publishes `app/dist` to Firebase Hosting, at `https://shelfkin-5da75.web.app` (and `https://shelfkin-5da75.firebaseapp.com`). The workflow authenticates with Workload Identity Federation as `github-deployer`, the same as [Deploying the API](#deploying-the-api). It uses no Firebase CI token, key or secret. `firebase-tools` is pinned in the workflow (`FIREBASE_TOOLS_VERSION`).
 
 The Hosting config is in `firebase.json` and `.firebaserc`:
 
-- `app/app.json` sets `web.output` to `single`: the export is one `index.html` plus hashed bundles, and Expo Router picks the screen in the browser. Every path that is not a file is rewritten to `/index.html`, so `/settings`, `/entries/<id>` and `/join/<code>` open directly or on reload, and an unknown path shows the app's "Page not found" screen (Hosting returns 200 for it).
-- `/_expo/**`, `/assets/**` and `/.well-known/**` are never rewritten, so a missing bundle or association file is a real 404, not the app's HTML.
-- HTML and every other unhashed file are served with `Cache-Control: no-cache`, so a reload after a deploy gets the new version. Hashed files under `/_expo/` and `/assets/` get `public, max-age=31536000, immutable`.
-- `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` are served as `application/json` from `app/public/.well-known/` (added in #33). `ignore` in `firebase.json` is empty on purpose: the default would drop dotfiles (`.well-known`) and `node_modules` paths (Expo puts font and image assets under `assets/node_modules/`).
-- `firebase.json` deploys the Hosting target `web`, and `.firebaserc` maps it to the site `shelfkin-5da75` in project `shelfkin-514420`. The workflow fails if that mapping differs from the `FIREBASE_HOSTING_SITE` variable.
+- `app/app.json` sets `web.output` to `single`. The export is one `index.html` and hashed bundles. Expo Router selects the screen in the browser. Hosting rewrites all paths that are not files to `/index.html`. Thus, `/settings`, `/entries/<id>` and `/join/<code>` open directly or on reload. An unknown path shows the "Page not found" screen of the app (Hosting returns 200 for it).
+- Hosting never rewrites `/_expo/**`, `/assets/**` and `/.well-known/**`. Thus, a missing bundle or association file is a real 404, not the HTML of the app.
+- Hosting serves HTML and all other unhashed files with `Cache-Control: no-cache`. Thus, a reload after a deploy gets the new version. Hashed files under `/_expo/` and `/assets/` get `public, max-age=31536000, immutable`.
+- Hosting serves `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` as `application/json` from `app/public/.well-known/` (added in #33). `ignore` in `firebase.json` is intentionally empty. The default value would remove dotfiles (`.well-known`) and `node_modules` paths. Expo puts font and image assets under `assets/node_modules/`.
+- `firebase.json` deploys the Hosting target `web`. `.firebaserc` maps this target to the site `shelfkin-5da75` in project `shelfkin-514420`. If this mapping is different from the `FIREBASE_HOSTING_SITE` variable, the workflow fails.
 
 #### What triggers a web deploy
 
-- **Automatically**, when the `CI` workflow succeeds for a push to `main`. It builds the exact commit CI tested. A failed CI run, a pull request (including from a fork) or any other branch deploys nothing. As with the API, a run whose commit is no longer the tip of `main` deploys nothing and says so in its summary; the newer commit deploys when its CI passes.
-- **By hand**: Actions > Deploy web > Run workflow, on `main` (or `gh workflow run deploy-web.yml --ref main`). It deploys the commit `main` points to. Other branches are refused.
+- **Automatically**, when the `CI` workflow is successful for a push to `main`. The deploy builds the exact commit that CI tested. A failed CI run, a pull request (also from a fork) or a different branch deploys nothing. The same as for the API, if the commit of a run is no longer the tip of `main`, the run deploys nothing and tells you this in its summary. The newer commit deploys when its CI passes.
+- **Manually**: Actions > Deploy web > Run workflow, on `main` (or `gh workflow run deploy-web.yml --ref main`). The run deploys the commit that `main` points to. The workflow refuses other branches.
 
 Only one web deploy runs at a time. It runs independently of the API deploy.
 
 #### Actions variables
 
-Set these as repository Actions **variables** (Settings > Secrets and variables > Actions > Variables), from `terraform output` (see [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)). None is a secret; the Firebase web API key ships in the bundle.
+Set these values as repository Actions **variables** (Settings > Secrets and variables > Actions > Variables). The values come from `terraform output` (refer to [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)). None of them is a secret. The Firebase web API key is in the bundle.
 
 | Variable | Value |
 |---|---|
 | `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | Shared with the API deploy |
 | `FIREBASE_HOSTING_SITE` | `hosting_site_id` (`shelfkin-5da75`) |
-| `EXPO_PUBLIC_API_URL` | `api_url`, the Cloud Run URL (same value as `API_URL`) |
+| `EXPO_PUBLIC_API_URL` | `api_url`, the Cloud Run URL (the same value as `API_URL`) |
 | `EXPO_PUBLIC_FIREBASE_API_KEY` | `firebase_web_config.apiKey` |
 | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` | `firebase_web_config.authDomain` |
 | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` | `firebase_web_config.projectId` |
 
-If any of them is missing or blank, the run fails before building, so a site that would only show the app's configuration error screen is never published. The build also forces `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` empty and fails if the configured values were not inlined into the bundle.
+If one of these variables is missing or blank, the run fails before the build. Thus, the workflow never publishes a site that shows only the configuration error screen of the app. The build also sets `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` to empty. The build fails if the bundle does not contain the configured values.
 
 #### What a web deploy does
 
-1. Checks the variables and the Hosting target, checks out the commit, runs `npm ci` and `npx expo export --platform web` in `app/` with the variables above.
-2. Runs `firebase deploy --only hosting:web` with the message `Commit <sha>`, which creates a new release on the live channel.
-3. Smoke checks on `https://<site>.web.app`: `/`, `/settings`, `/entries/abc`, `/join/ABCDEFGH` and `/nope` return 200 with the app's HTML and `no-cache`; the entry bundle is `immutable`; each association file is either a 404 (with a warning, until #33 adds it) or 200 JSON. Any other result fails the run (the release is already live then; roll back below if needed).
+1. The workflow checks the variables and the Hosting target. It checks out the commit. It runs `npm ci` and `npx expo export --platform web` in `app/` with the variables above.
+2. The workflow runs `firebase deploy --only hosting:web` with the message `Commit <sha>`. This creates a new release on the live channel.
+3. The workflow does smoke checks on `https://<site>.web.app`:
+   - `/`, `/settings`, `/entries/abc`, `/join/ABCDEFGH` and `/nope` must return 200 with the HTML of the app and `no-cache`.
+   - The entry bundle must be `immutable`.
+   - Each association file must be a 404 (with a warning, until #33 adds it) or 200 JSON.
+
+   All other results make the run fail. At that time, the release is already live. If necessary, roll back as given below.
 
 The run summary shows the commit SHA, the site and the Hosting release (`sites/<site>/versions/<version>`).
 
 #### Rolling back the web app
 
-Every deploy is a release in the site's history, labelled `Commit <sha>`. To go back:
+Each deploy is a release in the history of the site, with the label `Commit <sha>`. To go back to an earlier release, use one of these procedures:
 
-- Firebase console > Hosting > `shelfkin-5da75` > Release history, find the last good release, then the three-dot menu > **Rollback**. This makes that version live again at once.
-- Or from the command line, copying an earlier version to the live channel (needs Firebase Hosting Admin):
+- Go to Firebase console > Hosting > `shelfkin-5da75` > Release history. Find the last good release. Then select the three-dot menu > **Rollback**. That version becomes live again immediately.
+- Or, from the command line, copy an earlier version to the live channel (you need Firebase Hosting Admin):
 
   ```sh
   # <version id> is the last part of sites/shelfkin-5da75/versions/<version id> (run summary or release history)
@@ -486,66 +612,78 @@ Every deploy is a release in the site's history, labelled `Commit <sha>`. To go 
 
 - Or revert the change on `main` and let CI deploy it.
 
-The next deploy from `main` replaces a rolled-back release. Viewing the release history needs at least Firebase Hosting Viewer on the project.
+The next deploy from `main` replaces a rolled-back release. To see the release history, you need Firebase Hosting Viewer (or more) on the project.
 
 #### Production checks after the first web deploy
 
-Run these once and record the results on #39. Creating an account, sign-in, password reset and the route guards use only Firebase Auth, so everything outside the last two groups works before the API is deployed. Until then, screens that load data from the API show load errors (on Settings, the name and the Server line), and the name entered at sign-up is not saved: it stays in that browser and is sent with PATCH /me the next time the app starts there after the API is up.
+Do these checks one time and record the results on #39.
 
-- `curl -sI https://shelfkin-5da75.web.app/<path>` for `/`, `/settings`, `/entries/abc` and `/join/ABCDEFGH`: 200 with `cache-control: no-cache`. A hashed `/_expo/static/js/web/entry-*.js` has `immutable`.
-- The first run's summary shows the commit SHA and the release `sites/shelfkin-5da75/versions/<id>`, and its smoke checks step passed.
-- Signed out, opening `/settings` or `/entries/abc` in a fresh tab goes to `/sign-in?redirect=…` (the app's HTML, not a Hosting 404). `/nope` shows "Page not found".
-- A new user can sign up and sign in against the production Firebase project.
-- Signed in, opening `/`, `/settings` and `/entries/abc` in a fresh tab, and reloading, lands on that screen.
-- Send a real password-reset email from the sign-in screen. Its link goes to Firebase's default action handler on `<project_id>.firebaseapp.com`; confirm it opens, the new password can be set, and sign-in works with it. This matters because no default Hosting site should exist for the project (see [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)).
-- The release history shows the `Commit <sha>` message, and a rollback (above) works.
-- Once #33 has landed:
-  - `curl -sI` on `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` shows 200, `content-type: application/json` and no redirect, and the body is the committed file.
-  - Opening `/join/ABCDEFGH` in a fresh tab, and reloading, shows the invite screen. Until #33 it shows "Page not found".
-- Once the API is deployed:
-  - Sign up a new user: Settings shows the name entered at sign-up (sent with PATCH /me after sign-up).
+Account creation, sign-in, password reset and the route guards use only Firebase Auth. Thus, all checks, except the last two groups, operate before the API is deployed. Until the API is deployed, these conditions apply:
+
+- Screens that load data from the API show load errors. On Settings, these are the name and the Server line.
+- The app does not save the name that the user enters at sign-up. The name stays in that browser. The app sends it with PATCH /me the next time that the app starts in that browser after the API is available.
+
+The checks:
+
+- `curl -sI https://shelfkin-5da75.web.app/<path>` for `/`, `/settings`, `/entries/abc` and `/join/ABCDEFGH` gives 200 with `cache-control: no-cache`. A hashed `/_expo/static/js/web/entry-*.js` has `immutable`.
+- The summary of the first run shows the commit SHA and the release `sites/shelfkin-5da75/versions/<id>`. Its smoke checks step passed.
+- When you are signed out, open `/settings` or `/entries/abc` in a new tab. The app goes to `/sign-in?redirect=…` (the HTML of the app, not a Hosting 404). `/nope` shows "Page not found".
+- A new user can sign up and sign in with the production Firebase project.
+- When you are signed in, open `/`, `/settings` and `/entries/abc` in a new tab, and reload. Each time, the app shows that screen.
+- Send a real password-reset email from the sign-in screen. Its link goes to the default action handler of Firebase on `<project_id>.firebaseapp.com`. Make sure that the link opens, that you can set the new password, and that sign-in operates with the new password. This is important because the project must have no default Hosting site (refer to [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)).
+- The release history shows the `Commit <sha>` message, and a rollback (above) operates correctly.
+- After #33 is merged:
+  - `curl -sI` on `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` shows 200, `content-type: application/json` and no redirect. The body is the committed file.
+  - Open `/join/ABCDEFGH` in a new tab, and reload. The invite screen shows. Before #33, "Page not found" shows.
+- After the API is deployed:
+  - Sign up a new user. Settings shows the name that you entered at sign-up (sent with PATCH /me after sign-up).
   - Settings shows "Server: Connected".
-  - The site also works at `https://shelfkin-5da75.firebaseapp.com`, including Settings showing "Server: Connected" there (both origins are allowed by CORS).
+  - The site also operates at `https://shelfkin-5da75.firebaseapp.com`, and Settings shows "Server: Connected" there (CORS allows the two origins).
 
 ### Deploying the API
 
-`.github/workflows/deploy-api.yml` builds the API image, runs the migrations on Cloud SQL and deploys `shelfkin-api` to Cloud Run. It authenticates with Workload Identity Federation as `github-deployer`; it uses the Actions variables from [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables) (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `API_URL`) and no secrets.
+`.github/workflows/deploy-api.yml` builds the API image, runs the migrations on Cloud SQL and deploys `shelfkin-api` to Cloud Run. It authenticates with Workload Identity Federation as `github-deployer`. It uses the Actions variables from [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables) (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `API_URL`). It uses no secrets.
 
-Every migration runs as `shelfkin_migrator` through the `shelfkin-migrate` job, never by hand as `postgres` or another admin user. `shelfkin_migrator` must own every table and the `SECURITY DEFINER` helpers (#10), which only work when they run as the owner of `household_members`.
+All migrations run as `shelfkin_migrator` through the `shelfkin-migrate` job. Do not run migrations manually as `postgres` or as a different admin user. `shelfkin_migrator` must own all tables and the `SECURITY DEFINER` helpers (#10). These helpers operate correctly only when they run as the owner of `household_members`.
 
 #### What triggers a deploy
 
-- **Automatically**, when the `CI` workflow succeeds for a push to `main`. It deploys the exact commit CI tested. A failed CI run, a pull request (including from a fork) or any other branch deploys nothing.
-- **By hand**: Actions > Deploy API > Run workflow, on `main` (or `gh workflow run deploy-api.yml --ref main`). It deploys the commit `main` points to. Other branches are refused.
+- **Automatically**, when the `CI` workflow is successful for a push to `main`. The deploy uses the exact commit that CI tested. A failed CI run, a pull request (also from a fork) or a different branch deploys nothing.
+- **Manually**: Actions > Deploy API > Run workflow, on `main` (or `gh workflow run deploy-api.yml --ref main`). The run deploys the commit that `main` points to. The workflow refuses other branches.
 
-Only one deploy runs at a time and a running one is never cancelled, so a migration is never stopped half way. If several commits land while a deploy runs, only the newest waits.
+Only one deploy runs at a time. The workflow never cancels a deploy that runs. Thus, a migration never stops before it is complete. If many commits arrive while a deploy runs, only the newest commit waits.
 
-CI runs can finish out of order, so an automatic deploy whose commit is no longer the tip of `main` deploys nothing: it builds nothing, does not authenticate to Google and ends without failing. The run shows a notice and a summary line naming the skipped commit. The newer commit deploys when its own CI passes.
+CI runs can complete in a different sequence. Thus, if the commit of an automatic deploy is no longer the tip of `main`, the deploy does nothing. It builds nothing, does not authenticate to Google and ends without a failure. The run shows a notice and a summary line with the name of the skipped commit. The newer commit deploys when its CI passes.
 
-**If the newer commit's CI fails**, the older commit is not deployed either, and production stays on the last deployed revision. To get a deploy out, either:
+**If the CI of the newer commit fails**, the older commit also does not deploy. Production stays on the last deployed revision. To deploy, do one of these steps:
 
-- fix or revert on `main`; its CI then deploys as usual, or
-- run the workflow by hand, but only when the latest CI run on `main` is green, because a manual run deploys the tip of `main`, not the older commit.
+- Repair or revert on `main`. Its CI then deploys as usual.
+- Run the workflow manually. Do this only when the latest CI run on `main` is green, because a manual run deploys the tip of `main`, not the older commit.
 
 #### What a deploy does
 
-1. Builds `api/Dockerfile` and pushes it to Artifact Registry as `<region>-docker.pkg.dev/<project>/shelfkin/api:<full commit SHA>`.
-2. Points the `shelfkin-migrate` job at the new image and runs `migrate up` with `--wait`, logged in as `shelfkin_migrator`. After the migrations it creates the `shelfkin_api` login if it is missing, or sets its password if the `api-database-url` password no longer logs in, then grants `shelfkin_app` to `shelfkin_api`, and finally logs in as `shelfkin_api` once to check that the API will be able to connect (see [Database roles](#database-roles-in-production)). Once done, this changes nothing. If anything fails, the workflow stops and the API is **not** deployed.
-3. Deploys `shelfkin-api` with the new image. Only the image changes: env vars, secrets, scaling and the startup probe stay as Terraform set them. If the new revision fails its startup probe (`GET /health`), Cloud Run keeps serving the previous revision and the workflow fails. Traffic is then sent to the latest revision, which also undoes an earlier rollback.
-4. Smoke checks: `GET <API_URL>/health` must return 200 with `{"status":"ok"}` and `GET <API_URL>/me` without a token must return 401 in the `Error` format. Either failing fails the workflow (the new revision is already serving then; roll back below if needed).
-5. Points the `shelfkin-expiry-job` Cloud Run job at the same image (only the image changes; see [Expiry job in production](#expiry-job-in-production)). If the job does not exist yet, because `infra/` has not been applied since #40, the step only warns. The run summary says whether the job was updated.
+1. The workflow builds `api/Dockerfile` and pushes it to Artifact Registry as `<region>-docker.pkg.dev/<project>/shelfkin/api:<full commit SHA>`.
+2. The workflow sets the `shelfkin-migrate` job to the new image and runs `migrate up` with `--wait`, logged in as `shelfkin_migrator`. After the migrations, the job does these steps:
+   - It creates the `shelfkin_api` login if it is missing. Or, it sets the password if the `api-database-url` password does not log in.
+   - It grants `shelfkin_app` to `shelfkin_api`.
+   - It logs in as `shelfkin_api` one time to check that the API can connect (refer to [Database roles](#database-roles-in-production)).
 
-The job and the migrate binary are chosen per execution (`gcloud run jobs execute --args=/usr/local/bin/migrate,up --update-env-vars=API_DB_ROLE=shelfkin_api`), so the job's definition stays as Terraform made it apart from its image, which Terraform ignores. `--update-env-vars` adds to the job's env, so `DATABASE_URL` and `API_DATABASE_URL` (from the `migrator-database-url` and `api-database-url` secrets, set by Terraform) stay set.
+   When these steps are done, a subsequent run changes nothing. If a step fails, the workflow stops and does **not** deploy the API.
+3. The workflow deploys `shelfkin-api` with the new image. Only the image changes. The env vars, secrets, scaling and the startup probe stay as Terraform set them. If the new revision fails its startup probe (`GET /health`), Cloud Run continues to serve the previous revision and the workflow fails. Then the workflow sends traffic to the latest revision. This also cancels an earlier rollback.
+4. The workflow does smoke checks. `GET <API_URL>/health` must return 200 with `{"status":"ok"}`. `GET <API_URL>/me` without a token must return 401 in the `Error` format. If one check fails, the workflow fails. At that time, the new revision already serves. If necessary, roll back as given below.
+5. The workflow sets the `shelfkin-expiry-job` Cloud Run job to the same image. Only the image changes (refer to [Expiry job in production](#expiry-job-in-production)). If the job does not exist yet, because nobody applied `infra/` after #40, the step only gives a warning. The run summary tells you if the workflow updated the job.
 
-Terraform sets the same values as the job's defaults (`args = ["/usr/local/bin/migrate", "up"]` and `API_DB_ROLE=shelfkin_api`, #40), so a bare `gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait` also runs the migrations and the grant step, instead of starting the API server. The workflow keeps passing its overrides, so deploys work whether or not that apply has happened. The job has no `command` on purpose: with one, the workflow's `--args` would be appended to it and break the deploy.
+The workflow selects the job and the migrate binary for each execution (`gcloud run jobs execute --args=/usr/local/bin/migrate,up --update-env-vars=API_DB_ROLE=shelfkin_api`). Thus, the job definition stays as Terraform made it, except for its image, which Terraform ignores. `--update-env-vars` adds to the env of the job. Thus, `DATABASE_URL` and `API_DATABASE_URL` stay set. Terraform sets these two variables from the `migrator-database-url` and `api-database-url` secrets.
+
+Terraform sets the same values as the defaults of the job (`args = ["/usr/local/bin/migrate", "up"]` and `API_DB_ROLE=shelfkin_api`, #40). Thus, a bare `gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait` also runs the migrations and the grant step. It does not start the API server. The workflow continues to send its overrides. Thus, deploys operate correctly before and after that apply. The job intentionally has no `command`. If it had a `command`, the workflow would add its `--args` to it, and the deploy would break.
 
 #### Where to watch it
 
 - The run in GitHub Actions (Actions > Deploy API). Its summary shows the commit SHA, the image digest and the Cloud Run revision.
-- Migration output: Cloud Run > Jobs > `shelfkin-migrate` > Executions, or `gcloud run jobs executions list --job shelfkin-migrate --region "$REGION"` and the execution's logs.
-- The service: Cloud Run > `shelfkin-api` > Revisions and Logs, or `gcloud run services describe shelfkin-api --region "$REGION"`.
+- The migration output: Cloud Run > Jobs > `shelfkin-migrate` > Executions. Or use `gcloud run jobs executions list --job shelfkin-migrate --region "$REGION"` and the logs of the execution.
+- The service: Cloud Run > `shelfkin-api` > Revisions and Logs. Or use `gcloud run services describe shelfkin-api --region "$REGION"`.
 
-Viewing needs Viewer, Cloud Run Viewer and Logs Viewer on the project.
+To see these, you need Viewer, Cloud Run Viewer and Logs Viewer on the project.
 
 #### Rolling back
 
@@ -558,11 +696,11 @@ gcloud run services update-traffic shelfkin-api --region "$REGION" --to-revision
 
 The next deploy sends traffic to its new revision again.
 
-**Migrations are forward-only and are never rolled back**, by a deploy or by hand. Rolling back the API leaves the newer schema in place, so every migration must keep the previous release working: add first (new tables, nullable or defaulted columns), and remove or rename only in a later release, once nothing uses the old shape.
+**Migrations go forward only. Nobody rolls them back**, not a deploy and not a person. When you roll back the API, the newer schema stays. Thus, each migration must keep the previous release in operation. First add (new tables, nullable columns or columns with a default). Remove or rename only in a subsequent release, after nothing uses the old shape.
 
 #### Running the migrate job by hand
 
-Always through the job, so migrations run as `shelfkin_migrator` (see above), never by hand as `postgres` or another admin user.
+Always use the job, so that migrations run as `shelfkin_migrator` (refer to above). Do not run migrations manually as `postgres` or as a different admin user.
 
 ```sh
 # Run the migrations and the grant step (the job's defaults, the same as a deploy runs)
@@ -572,40 +710,54 @@ gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait
 gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait --args=/usr/local/bin/migrate,status
 ```
 
-The output is in the execution's logs.
+The output is in the logs of the execution.
 
 #### Database roles in production
 
-The API and the expiry job log in as `shelfkin_api`, which must be able to do **less** than `shelfkin_app` on its own: `dbtx` runs `SET LOCAL ROLE shelfkin_app`, and SQL in that transaction could run `RESET ROLE`.
+The API and the expiry job log in as `shelfkin_api`. This role must be able to do **less** than `shelfkin_app` alone. The reason: `dbtx` runs `SET LOCAL ROLE shelfkin_app`, and SQL in that transaction can run `RESET ROLE`.
 
-`shelfkin_api` is not a Cloud SQL user: Cloud SQL makes every built-in user a member of `cloudsqlsuperuser`, granted as `cloudsqladmin`, and no role we have can revoke that (#38, #92). Instead the migrate job creates it with SQL (`api/cmd/migrate/apilogin.go`, enabled by `API_DATABASE_URL`, which Terraform sets from `api-database-url`). After the migrations and before the grant step:
+`shelfkin_api` is not a Cloud SQL user. Cloud SQL makes all built-in users members of `cloudsqlsuperuser`, granted as `cloudsqladmin`. No role that we have can revoke that membership (#38, #92). Thus, the migrate job creates the role with SQL (`api/cmd/migrate/apilogin.go`). `API_DATABASE_URL` enables this step. Terraform sets this variable from `api-database-url`. After the migrations and before the grant step, the job does these steps:
 
-- if `shelfkin_api` does not exist, `shelfkin_migrator` runs `CREATE ROLE shelfkin_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION PASSWORD '<verifier>'` and prints `Created login role shelfkin_api`. The new role is a member of nothing, and `shelfkin_migrator`, as its creator, may later change its password. (Stock Postgres 16+ records that as an `ADMIN` grant of `shelfkin_api` to `shelfkin_migrator` in `pg_auth_members`; Cloud SQL does not show that row, as step 0 on #92 found. Neither the job nor the grant step reads it or depends on it.);
-- if it exists, the job logs in with `API_DATABASE_URL`. If that works it prints `shelfkin_api can log in; password unchanged`. If the password is wrong (`28P01`) it runs `ALTER ROLE shelfkin_api PASSWORD '<verifier>'` and prints `Set a new password for shelfkin_api`. Any other login error, or an `ALTER ROLE` that is refused (as on a role `shelfkin_migrator` did not create, such as the old built-in user), fails the job.
+- If `shelfkin_api` does not exist, `shelfkin_migrator` runs `CREATE ROLE shelfkin_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION PASSWORD '<verifier>'`. The job shows `Created login role shelfkin_api`. The new role is a member of no role. `shelfkin_migrator` created the role, so it can change the password of the role later. (Stock Postgres 16+ records this as an `ADMIN` grant of `shelfkin_api` to `shelfkin_migrator` in `pg_auth_members`. Cloud SQL does not show that row, as step 0 on #92 found. The job and the grant step do not read this row and do not depend on it.)
+- If the role exists, the job logs in with `API_DATABASE_URL`.
+  - If the login is successful, the job shows `shelfkin_api can log in; password unchanged`.
+  - If the password is incorrect (`28P01`), the job runs `ALTER ROLE shelfkin_api PASSWORD '<verifier>'` and shows `Set a new password for shelfkin_api`.
+  - A different login error makes the job fail. A refused `ALTER ROLE` also makes the job fail. This occurs on a role that `shelfkin_migrator` did not create, for example the old built-in user.
 
-The password is never sent in SQL, because Cloud SQL logs the text of a failed statement. The job computes a SCRAM-SHA-256 verifier in Go (`SCRAM-SHA-256$4096:<salt>$<StoredKey>:<ServerKey>`, random salt) and Postgres stores it as it is, as `psql`'s `\password` does. Neither the password, the URL nor the verifier is ever printed. `API_DB_ROLE` must equal the URL's user name, or the job stops before it changes anything.
+The job never sends the password in SQL, because Cloud SQL logs the text of a failed statement. The job calculates a SCRAM-SHA-256 verifier in Go (`SCRAM-SHA-256$4096:<salt>$<StoredKey>:<ServerKey>`, with a random salt). Postgres stores the verifier without change, the same as the `\password` command of `psql`. The job never shows the password, the URL or the verifier. `API_DB_ROLE` must be the same as the user name in the URL. If it is not, the job stops before it changes anything.
 
-After the grant step passes, the job logs in with `API_DATABASE_URL` once more, checks that `current_user` is `shelfkin_api`, and prints `Checked: shelfkin_api can log in`. So the API is only deployed once its login is known to work.
+After the grant step passes, the job logs in with `API_DATABASE_URL` again. It checks that `current_user` is `shelfkin_api`, and shows `Checked: shelfkin_api can log in`. Thus, the workflow deploys the API only after the login is known to operate.
 
-The grant step itself (`api/cmd/migrate/grant.go`, enabled by `API_DB_ROLE`) is unchanged. After every `migrate up` it:
+The grant step (`api/cmd/migrate/grant.go`) has not changed. `API_DB_ROLE` enables it. After each `migrate up`, the grant step does these steps:
 
-- grants `shelfkin_app` to `shelfkin_api` `WITH INHERIT FALSE, SET TRUE` if no such grant exists yet (or fixes the options of its own grant), so `shelfkin_api` has `shelfkin_app`'s privileges only after `SET ROLE` and none after `RESET ROLE`. This needs `shelfkin_migrator` to have `ADMIN` on `shelfkin_app`, which it has because the #10 migration created the role as that user;
-- tries to revoke every other grant of `shelfkin_app` to `shelfkin_api` that is not `INHERIT FALSE, SET TRUE` without `ADMIN`, every other role membership (such as `cloudsqlsuperuser`), and the `CREATEDB`, `CREATEROLE`, `BYPASSRLS` and `REPLICATION` attributes;
-- then **fails the migrate job** (so the API is not deployed) if `shelfkin_api` is still `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `BYPASSRLS` or `REPLICATION`, is a member of any role other than `shelfkin_app`, has any `shelfkin_app` grant that inherits, lacks `SET` or has `ADMIN` (or no right one at all), owns any object at all, holds a direct grant on any object, or is named in a policy. Ownership and grants are read from `pg_shdepend`, which records every owned object and every ACL entry naming the role, of every kind (tables, columns, types and domains including domains over arrays, functions, schemas, statistics objects, collations, text search objects, operator families, publications, foreign servers, large objects, languages, parameters, default privileges, tablespaces, databases, ...) in this database, in shared catalogs and in every other database. The only exception is `CONNECT` and `TEMPORARY` on a database, which every login needs. The error names each object (with `pg_describe_object`) and each membership's grantor, and points to [Moving `shelfkin_api` off the Cloud SQL built-in user](#moving-shelfkin_api-off-the-cloud-sql-built-in-user) below.
+1. It grants `shelfkin_app` to `shelfkin_api` `WITH INHERIT FALSE, SET TRUE`, if no such grant exists yet. Or, it corrects the options of its own grant. Thus, `shelfkin_api` has the privileges of `shelfkin_app` only after `SET ROLE`, and has none after `RESET ROLE`. For this step, `shelfkin_migrator` must have `ADMIN` on `shelfkin_app`. It has this because the #10 migration created the role as that user.
+2. It tries to revoke these items:
+   - All other grants of `shelfkin_app` to `shelfkin_api` that are not `INHERIT FALSE, SET TRUE` without `ADMIN`.
+   - All other role memberships (for example `cloudsqlsuperuser`).
+   - The `CREATEDB`, `CREATEROLE`, `BYPASSRLS` and `REPLICATION` attributes.
+3. It **makes the migrate job fail** (thus, the workflow does not deploy the API) if one of these conditions is true for `shelfkin_api`:
+   - It is `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `BYPASSRLS` or `REPLICATION`.
+   - It is a member of a role other than `shelfkin_app`.
+   - It has a `shelfkin_app` grant that inherits, does not have `SET`, or has `ADMIN`. Or, it has no correct grant.
+   - It owns an object.
+   - It has a direct grant on an object.
+   - A policy names it.
 
-Grants to `PUBLIC` are not grants to `shelfkin_api`, so the step does not look at them. The production check `RESET ROLE; SELECT FROM users;` below is what catches a table or column readable through `PUBLIC`.
+   The step reads ownership and grants from `pg_shdepend`. This catalog records all owned objects and all ACL entries that name the role, of all types. The types include tables, columns, types and domains (also domains over arrays), functions, schemas, statistics objects, collations, text search objects, operator families, publications, foreign servers, large objects, languages, parameters, default privileges, tablespaces, databases, ... The catalog covers this database, the shared catalogs and all other databases. The only exception is `CONNECT` and `TEMPORARY` on a database, because all logins need them. The error gives the name of each object (with `pg_describe_object`) and the grantor of each membership. It refers you to [Moving `shelfkin_api` off the Cloud SQL built-in user](#moving-shelfkin_api-off-the-cloud-sql-built-in-user) below.
 
-Why per grantor: on Postgres 16 and later, `pg_auth_members` keeps **one row per grantor**, and `GRANT`/`REVOKE` only touch the row of the role running them. A second `GRANT shelfkin_app TO shelfkin_api WITH INHERIT TRUE` made by an admin is a separate row that `shelfkin_migrator`'s own `GRANT` does not change. So the step revokes each row `GRANTED BY` its own grantor, and the check reads every row again. Postgres only lets a role revoke a grant made by a role whose privileges it has, so `shelfkin_migrator` (not a superuser on Cloud SQL) cannot revoke grants made by `postgres` or by Cloud SQL itself. Those make the step fail rather than pass.
+Grants to `PUBLIC` are not grants to `shelfkin_api`. Thus, the step does not examine them. The production check `RESET ROLE; SELECT FROM users;` below finds a table or column that `PUBLIC` can read.
 
-Do not weaken this check to get a deploy through.
+Why per grantor: on Postgres 16 and later, `pg_auth_members` keeps **one row for each grantor**. `GRANT` and `REVOKE` change only the row of the role that runs them. An admin can make a second `GRANT shelfkin_app TO shelfkin_api WITH INHERIT TRUE`. This is a different row, and the `GRANT` of `shelfkin_migrator` does not change it. Thus, the step revokes each row `GRANTED BY` its own grantor, and the check reads all rows again. Postgres lets a role revoke a grant only if the role has the privileges of the grantor. `shelfkin_migrator` is not a superuser on Cloud SQL. Thus, it cannot revoke grants that `postgres` or Cloud SQL made. These grants make the step fail. They do not let it pass.
+
+Do not make this check less strict to get a deploy through.
 
 #### Moving `shelfkin_api` off the Cloud SQL built-in user
 
-**This applies once, to the existing production instance only.** A fresh project needs no admin step: Terraform no longer creates a Cloud SQL user for `shelfkin_api`, so the first deploy creates it with SQL and passes end to end.
+**This procedure applies one time, only to the existing production instance.** A new project needs no admin step. Terraform no longer creates a Cloud SQL user for `shelfkin_api`. Thus, the first deploy creates the role with SQL and passes from start to end.
 
-History: production's `shelfkin_api` was created by Terraform as a Cloud SQL built-in user, which Cloud SQL made a member of `cloudsqlsuperuser` as `cloudsqladmin`. Not even `postgres` could revoke that, so the grant step failed closed (#38). It is replaced by a role the migrate job creates (#92). Nothing in production used `shelfkin_api` yet, so the short time with no `shelfkin_api` login during these steps is accepted. If the expiry job (#40) is already deployed, pause its scheduler until step 5 passes.
+History: Terraform created the production `shelfkin_api` as a Cloud SQL built-in user. Cloud SQL made this user a member of `cloudsqlsuperuser` as `cloudsqladmin`. Not even `postgres` could revoke that membership. Thus, the grant step failed closed (#38). A role that the migrate job creates replaces this user (#92). Nothing in production used `shelfkin_api` yet. Thus, a short time with no `shelfkin_api` login during these steps is accepted. If the expiry job (#40) is already deployed, pause its scheduler until step 5 passes.
 
-To connect as `postgres` (step 3 and the production checks below):
+To connect as `postgres` (for step 3 and the production checks below):
 
 ```sh
 # Set a password for the built-in postgres user (only needed once)
@@ -616,9 +768,9 @@ cloud-sql-proxy "$(terraform -chdir=infra output -raw cloudsql_connection_name)"
 psql "host=127.0.0.1 port=5433 user=postgres dbname=shelfkin"
 ```
 
-Do it in this order:
+Do these steps in this sequence:
 
-1. **Merge the change.** The automatic deploy that follows is expected to fail at the grant step, as before: the job does not have `API_DATABASE_URL` yet, and the old built-in user is still a `cloudsqlsuperuser` member. The API service is not touched.
+1. **Merge the change.** The automatic deploy that follows will fail at the grant step, as before. This is expected. The job does not have `API_DATABASE_URL` yet, and the old built-in user is still a `cloudsqlsuperuser` member. The workflow does not change the API service.
 2. **Apply Terraform from `main`:**
 
    ```sh
@@ -627,26 +779,31 @@ Do it in this order:
    terraform -chdir=infra apply
    ```
 
-   The plan must show exactly three changes: `google_sql_user.api` **forgotten** from state (not destroyed: it "will no longer be managed by Terraform"), the new `API_DATABASE_URL` env var on `google_cloud_run_v2_job.migrate`, and the new `google_secret_manager_secret_iam_member.migrate_runtime_api_url`. It must show no change to `google_secret_manager_secret_version.api_database_url`: the password and the secret stay the same. Afterwards `terraform -chdir=infra plan` shows "No changes". This must come **before** step 3: deleting the user while it is still in Terraform state would make the next apply create it again as a built-in user.
-3. **Delete the built-in user.** As `postgres`, run the `pg_shdepend` query from [Production checks](#production-checks-after-the-first-deploy) for `shelfkin_api`. It must return no rows (memberships do not block the delete; `DROP ROLE` removes them). Then:
+   The plan must show exactly three changes:
+   - Terraform **forgets** `google_sql_user.api` from the state. It does not destroy it. The plan says that it "will no longer be managed by Terraform".
+   - The new `API_DATABASE_URL` env var on `google_cloud_run_v2_job.migrate`.
+   - The new `google_secret_manager_secret_iam_member.migrate_runtime_api_url`.
+
+   The plan must show no change to `google_secret_manager_secret_version.api_database_url`. The password and the secret stay the same. After the apply, `terraform -chdir=infra plan` shows "No changes". You must do this step **before** step 3. If you delete the user while it is still in the Terraform state, the next apply creates it again as a built-in user.
+3. **Delete the built-in user.** As `postgres`, run the `pg_shdepend` query from [Production checks](#production-checks-after-the-first-deploy) for `shelfkin_api`. The query must return no rows. (Memberships do not prevent the delete. `DROP ROLE` removes them.) Then run:
 
    ```sh
    gcloud sql users delete shelfkin_api --instance=shelfkin --project="$PROJECT_ID"
    ```
 
-   If the delete is refused because objects depend on the role, revoke or reassign what the query lists, connected as its grantor (an owned object goes back with `ALTER ... OWNER TO shelfkin_migrator`), and retry.
-4. **Deploy by hand:** `gh workflow run deploy-api.yml --ref main`. The migrate job's log must show `Created login role shelfkin_api`, `Granted shelfkin_app to shelfkin_api (INHERIT FALSE, SET TRUE)` and `Checked: shelfkin_api can log in`. The API then deploys and the smoke checks pass.
-5. **Deploy by hand again.** The log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`, and the run passes.
+   If Cloud SQL refuses the delete because objects depend on the role, revoke or reassign the items that the query lists. Connect as the grantor of each item to do this. To give back an owned object, use `ALTER ... OWNER TO shelfkin_migrator`. Then try again.
+4. **Deploy manually:** `gh workflow run deploy-api.yml --ref main`. The log of the migrate job must show `Created login role shelfkin_api`, `Granted shelfkin_app to shelfkin_api (INHERIT FALSE, SET TRUE)` and `Checked: shelfkin_api can log in`. The API then deploys, and the smoke checks pass.
+5. **Deploy manually again.** The log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`. The run passes.
 
-Then run every check in [Production checks](#production-checks-after-the-first-deploy) and record the results on #38. The membership check passes because the new role never had `cloudsqlsuperuser`, not because the check changed.
+Then do all checks in [Production checks](#production-checks-after-the-first-deploy) and record the results on #38. The membership check passes because the new role never had `cloudsqlsuperuser`. The check itself did not change.
 
-If the migrate job fails at `ALTER ROLE` with an error naming this section, the role it found is one `shelfkin_migrator` did not create, and the password in `api-database-url` does not log in: most likely the built-in user still exists. Do step 3, then deploy again. A grant-step failure naming a `cloudsqlsuperuser` membership means the same. Do not weaken the check, and do not create or change any table as `postgres`.
+The migrate job can fail at `ALTER ROLE` with an error that names this section. This tells you that `shelfkin_migrator` did not create the role that the job found, and that the password in `api-database-url` does not log in. Usually, the cause is that the built-in user still exists. Do step 3, then deploy again. A grant-step failure that names a `cloudsqlsuperuser` membership has the same cause. Do not make the check less strict. Do not create or change tables as `postgres`.
 
 #### Production checks after the first deploy
 
-Run these once, connected as `postgres` through the Cloud SQL Auth Proxy (see the section above), and record the results on the deploy issue.
+Do these checks one time. Connect as `postgres` through the Cloud SQL Auth Proxy (refer to the section above). Record the results on the deploy issue.
 
-Every migration applied (in the execution's logs, no `Pending` rows):
+Make sure that all migrations are applied. The logs of the execution must show no `Pending` rows:
 
 ```sh
 gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait --args=/usr/local/bin/migrate,status
@@ -714,7 +871,9 @@ SELECT tableowner FROM pg_tables WHERE tablename = 'household_members';
 SELECT relforcerowsecurity FROM pg_class WHERE relname = 'household_members';
 ```
 
-Then connect as `shelfkin_api` (`user=shelfkin_api`; its password is in the `api-database-url` secret, which must name `shelfkin_api`). Each of these must fail with `permission denied` (42501). Keep the zero-column `SELECT`: it succeeds if `shelfkin_api` can read the table or any single column, whether granted directly or to `PUBLIC`, so it catches column grants and `GRANT ... TO PUBLIC`, which the grant step does not look at (`SELECT *` would miss a grant on only some columns):
+Then connect as `shelfkin_api` (`user=shelfkin_api`). Its password is in the `api-database-url` secret. This secret must name `shelfkin_api`. Each of the statements below must fail with `permission denied` (42501).
+
+Keep the zero-column `SELECT`. It is successful if `shelfkin_api` can read the table or one of its columns, through a direct grant or a grant to `PUBLIC`. Thus, it finds column grants and `GRANT ... TO PUBLIC`, which the grant step does not examine. (`SELECT *` would not find a grant on only some columns.)
 
 ```sql
 BEGIN; SET LOCAL ROLE shelfkin_app; RESET ROLE; SELECT FROM household_members; ROLLBACK;
@@ -723,50 +882,55 @@ BEGIN; SET LOCAL ROLE shelfkin_app; RESET ROLE; SELECT FROM users; ROLLBACK;
 
 #### CORS in production
 
-The API's allowed origins are set to both Firebase Hosting origins of the web app (see [CORS](#cors) for how the API uses them):
+The allowed origins of the API are the two Firebase Hosting origins of the web app (refer to [CORS](#cors) for how the API uses them):
 
 ```
 CORS_ALLOWED_ORIGINS=https://<hosting_site_id>.web.app,https://<hosting_site_id>.firebaseapp.com
 ```
 
-which is `https://shelfkin-5da75.web.app,https://shelfkin-5da75.firebaseapp.com` for the site ID in [Infrastructure](#infrastructure). Terraform sets this on the `shelfkin-api` Cloud Run service (`infra/run.tf`). Add any custom domain here if one is added later.
+For the site ID in [Infrastructure](#infrastructure), this value is `https://shelfkin-5da75.web.app,https://shelfkin-5da75.firebaseapp.com`. Terraform sets this value on the `shelfkin-api` Cloud Run service (`infra/run.tf`). If you add a custom domain later, add it here.
 
 ### Mobile releases
 
-The iOS and Android apps are built and signed in the cloud with [EAS Build](https://docs.expo.dev/build/introduction/) and uploaded to TestFlight and Google Play internal testing with [EAS Submit](https://docs.expo.dev/submit/introduction/). Nothing is built in CI, and over-the-air updates (`eas update`) are not used in v1. Run EAS CLI from `app/` as `npx eas-cli@latest <command>` (see [app/AGENTS.md](app/AGENTS.md)). `ios/` and `android/` are generated at build time and never committed.
+[EAS Build](https://docs.expo.dev/build/introduction/) builds and signs the iOS and Android apps in the cloud. [EAS Submit](https://docs.expo.dev/submit/introduction/) uploads them to TestFlight and Google Play internal testing.
 
-The configuration lives in:
+- CI builds nothing.
+- v1 does not use over-the-air updates (`eas update`).
+- Run EAS CLI from `app/` as `npx eas-cli@latest <command>` (refer to [app/AGENTS.md](app/AGENTS.md)).
+- The build generates `ios/` and `android/`. Do not commit these directories.
 
-| File | What it holds |
+The configuration is in these files:
+
+| File | Contents |
 |---|---|
 | `app/eas.json` | The `development`, `preview` and `production` build profiles, `appVersionSource: remote`, and the submit profile (Android track `internal`) |
-| `app/package.json` | `expo-dev-client`, which the `development` profile (`developmentClient: true`) builds into the app. Without it, `eas build --profile development --non-interactive` stops with "Install expo-dev-client manually", and an interactive build offers to install it and leaves `package.json` changed |
-| `app/app.json` | Static native config: name, version `1.0.0`, bundle identifier and package `com.marboleda.shelfkin`, icons and splash, `ios.config.usesNonExemptEncryption: false`, unlocked orientation (tablets rotate, #23), universal links and app links (#33) and push (`expo-notifications`). `owner` and `extra.eas.projectId` are added by `eas init` (see [One-time setup](#one-time-setup)) |
-| `app/app.config.js` | Build-time values from EAS environment variables: `android.googleServicesFile` from the `GOOGLE_SERVICES_JSON` file variable. On an EAS preview or production build it also stops the build at the start when a required variable is missing or the Auth emulator is set, instead of producing an app that only shows "App not configured" |
+| `app/package.json` | `expo-dev-client`. The `development` profile (`developmentClient: true`) builds it into the app. Without it, `eas build --profile development --non-interactive` stops with "Install expo-dev-client manually". An interactive build offers to install it and leaves `package.json` changed |
+| `app/app.json` | The static native config: the name, version `1.0.0`, the bundle identifier and package `com.marboleda.shelfkin`, icons and splash, `ios.config.usesNonExemptEncryption: false`, unlocked orientation (tablets rotate, #23), universal links and app links (#33) and push (`expo-notifications`). `eas init` adds `owner` and `extra.eas.projectId` (refer to [One-time setup](#one-time-setup)) |
+| `app/app.config.js` | Build-time values from EAS environment variables: `android.googleServicesFile` from the `GOOGLE_SERVICES_JSON` file variable. On an EAS preview or production build, it also stops the build at the start if a required variable is missing or if the Auth emulator is set. This prevents an app that shows only "App not configured" |
 
-`app/__tests__/mobile-build-config-test.ts` checks all three, and CI's `app` job also resolves the full native config (`npx expo config --type introspect`).
+`app/__tests__/mobile-build-config-test.ts` checks all three files. The `app` job of CI also resolves the full native config (`npx expo config --type introspect`).
 
 #### Accounts needed
 
-- An **Expo account** that owns the EAS project. It runs `eas init`, `eas build`, `eas credentials` and `eas submit`, and manages the EAS environment variables.
-- **Apple Developer Program** membership (paid) with the Account Holder or Admin role, so EAS can create the bundle ID, the distribution certificate, provisioning profiles and the APNs key. Also **App Store Connect** access, and an **App Store Connect API key** (Issuer ID, Key ID, `.p8`) stored in EAS for `eas submit`.
-- A **Google Play Console** developer account (one-time fee, identity verified) with the app created for package `com.marboleda.shelfkin`, and a **Google Cloud service account** JSON key with release rights in Play Console, stored in EAS for `eas submit`.
-- Access to the **Firebase project** from [Infrastructure](#infrastructure) (#37), to download `google-services.json` and create the FCM V1 service account key.
-- At least one physical **iPhone** and one **Android phone**.
+- An **Expo account** that owns the EAS project. This account runs `eas init`, `eas build`, `eas credentials` and `eas submit`, and manages the EAS environment variables.
+- **Apple Developer Program** membership (paid) with the Account Holder or Admin role. EAS needs this to create the bundle ID, the distribution certificate, the provisioning profiles and the APNs key. You also need **App Store Connect** access, and an **App Store Connect API key** (Issuer ID, Key ID, `.p8`) stored in EAS for `eas submit`.
+- A **Google Play Console** developer account (one-time fee, identity verified) with the app created for package `com.marboleda.shelfkin`. You also need a **Google Cloud service account** JSON key with release permissions in Play Console, stored in EAS for `eas submit`.
+- Access to the **Firebase project** from [Infrastructure](#infrastructure) (#37). You need this to download `google-services.json` and to create the FCM V1 service account key.
+- One or more physical **iPhone** and one or more **Android phone**.
 
-Credentials are managed by EAS: the iOS distribution certificate, provisioning profiles and APNs key, the Android upload keystore, the FCM V1 key and both store submission keys are stored on Expo's servers, and `npx eas-cli@latest credentials` shows them. None of them is committed. `app/.gitignore` ignores `google-services.json`, `GoogleService-Info.plist`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `*.mobileprovision`, service account keys and `credentials.json`. If you download one to upload it, delete the local copy afterwards.
+EAS manages the credentials. Expo keeps these items on its servers: the iOS distribution certificate, the provisioning profiles and the APNs key, the Android upload keystore, the FCM V1 key and the two store submission keys. `npx eas-cli@latest credentials` shows them. Do not commit them. `app/.gitignore` ignores `google-services.json`, `GoogleService-Info.plist`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `*.mobileprovision`, service account keys and `credentials.json`. If you download one of these files to upload it, delete the local copy after the upload.
 
 #### Build profiles
 
-| Profile | What it is | Distribution | EAS environment | API and sign-in |
+| Profile | Description | Distribution | EAS environment | API and sign-in |
 |---|---|---|---|---|
-| `development` | Development client (`expo-dev-client`): loads JavaScript from `npx expo start` on your computer | Internal (install from the build page) | `development` | The local API and Auth emulator, from your `app/.env.local` (see [app/README.md](app/README.md#sign-in-and-the-auth-emulator)). Metro inlines `EXPO_PUBLIC_*` when it serves the bundle, so these values are not stored in EAS |
-| `preview` | A release build for testing on your own phone. Android builds an APK | Internal (install from the build page) | `preview` | The production API and the production Firebase project |
-| `production` | The store build. Android builds an AAB. EAS increments the build number on every build | Store (TestFlight, Play internal testing) | `production` | The production API and the production Firebase project |
+| `development` | The development client (`expo-dev-client`). It loads JavaScript from `npx expo start` on your computer | Internal (install from the build page) | `development` | The local API and Auth emulator, from your `app/.env.local` (refer to [app/README.md](app/README.md#sign-in-and-the-auth-emulator)). Metro puts the `EXPO_PUBLIC_*` values in the bundle when it serves the bundle. Thus, EAS does not store these values |
+| `preview` | A release build to test on your phone. Android builds an APK | Internal (install from the build page) | `preview` | The production API and the production Firebase project |
+| `production` | The store build. Android builds an AAB. EAS increases the build number at each build | Store (TestFlight, Play internal testing) | `production` | The production API and the production Firebase project |
 
 #### EAS environment variables
 
-Set these in the EAS project (expo.dev > the project > Environment variables, or `eas env:set`), from `terraform output` (see [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)). They are the same values the web deploy uses. The `EXPO_PUBLIC_*` values end up in the app bundle and are not secrets, so make them **plain text** or **sensitive**, not **secret**: EAS CLI cannot read secret variables when it resolves the build config on your computer.
+Set these variables in the EAS project (expo.dev > the project > Environment variables, or `eas env:set`). The values come from `terraform output` (refer to [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)). They are the same values that the web deploy uses. The `EXPO_PUBLIC_*` values go into the app bundle and are not secrets. Thus, make them **plain text** or **sensitive**, not **secret**. EAS CLI cannot read secret variables when it resolves the build config on your computer.
 
 | Variable | `development` | `preview` | `production` | Value |
 |---|---|---|---|---|
@@ -774,8 +938,8 @@ Set these in the EAS project (expo.dev > the project > Environment variables, or
 | `EXPO_PUBLIC_FIREBASE_API_KEY` | Not set | Required | Required | `firebase_web_config.apiKey` |
 | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` | Not set | Required | Required | `firebase_web_config.authDomain` |
 | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` | Not set | Required | Required | `firebase_web_config.projectId` |
-| `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Not set (it goes in `app/.env.local`) | **Must not be set** | **Must not be set** | |
-| `GOOGLE_SERVICES_JSON` (file, secret) | Recommended (push on Android development builds) | Required for Android | Required for Android | `google-services.json` of the Firebase Android app (`firebase_android_app_id`) |
+| `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Not set (it goes in `app/.env.local`) | **Do not set** | **Do not set** | |
+| `GOOGLE_SERVICES_JSON` (file, secret) | Recommended (push on Android development builds) | Required for Android | Required for Android | The `google-services.json` of the Firebase Android app (`firebase_android_app_id`) |
 
 ```sh
 cd app
@@ -793,18 +957,32 @@ npx eas-cli@latest env:set --type file --visibility secret --name GOOGLE_SERVICE
 rm google-services.json
 ```
 
-Check with `npx eas-cli@latest env:list --environment production` (and `preview`). An Android development build without `GOOGLE_SERVICES_JSON` still builds, but cannot get a push token. iOS needs no Firebase file: the app signs in with the Firebase JS SDK, and push goes through APNs with the key stored in EAS.
+To check, use `npx eas-cli@latest env:list --environment production` (and `preview`). An Android development build without `GOOGLE_SERVICES_JSON` still builds, but it cannot get a push token. iOS needs no Firebase file. The app signs in with the Firebase JS SDK, and push uses APNs with the key that is stored in EAS.
 
 #### One-time setup
 
-Done once by the owner, in this order. Record the results on #41.
+The owner does these steps one time, in this sequence. Record the results on #41.
 
-1. **Link the EAS project.** In `app/`, run `npx eas-cli@latest login`, then `npx eas-cli@latest init`. It creates the project and writes `owner` and `extra.eas.projectId` into `app/app.json`. If it says it cannot change a dynamic config, add both to `app.json` by hand: `"owner": "<expo account>"` next to `"slug"`, and `"extra": { "eas": { "projectId": "<id>" } }`. Commit the change in a PR. The push code (`src/push/device.ts`) needs the project ID to get Expo push tokens.
-2. **Environment variables**, as in the table above.
-3. **iOS credentials.** Run `npx eas-cli@latest credentials -p ios`, profile `production`. Sign in with the Apple Developer account and let EAS create the distribution certificate and provisioning profile for `com.marboleda.shelfkin`. Then, under Push Notifications, set up (generate) an APNs key. EAS turns on the Push Notifications capability for the bundle ID from the `aps-environment` entitlement that `expo-notifications` adds. Also add an App Store Connect API key (App Store Connect > Users and Access > Integrations, App Manager role) under "App Store Connect: Manage your API Key", for `eas submit`.
-4. **Android credentials.** Run `npx eas-cli@latest credentials -p android`, profile `production`, and let EAS generate the upload keystore. Then Google Service Account > "Manage your Google Service Account Key for Push Notifications (FCM V1)" > upload the key created in the Firebase console (Project settings > Service accounts > Generate new private key). Delete the downloaded key file afterwards.
-5. **Google Play Console.** Create the app (package `com.marboleda.shelfkin`) and the internal testing track. Google requires the **first AAB to be uploaded by hand**: build it (`npx eas-cli@latest build -p android --profile production`), download the `.aab` from the build page and upload it in Testing > Internal testing > Create new release. **Finish the release**: add release notes, Next > Save, then roll it out to internal testing (Play Console may first ask you to complete the app's setup tasks on the Dashboard). Until the app has a rolled-out release, Play treats it as a draft app and accepts only draft releases, so `eas submit -p android` fails with "Only releases with status draft may be created on draft app". The submit profile does not set `releaseStatus`, so it creates `completed` releases and needs this first rollout. Then create a Google Cloud service account with a JSON key, invite it in Play Console (Users and permissions) with release rights for the app, and add the key with `npx eas-cli@latest credentials -p android` > Google Service Account > "Manage your Google Service Account Key for submissions". From then on, `eas submit -p android` uploads Android builds and releases them to internal testing.
-6. **Record the signing values** for universal links and app links in [the table below](#signing-values-for-universal-links-and-app-links), and replace the placeholders in `app/public/.well-known/` in a PR (#33).
+1. **Link the EAS project.** In `app/`, run `npx eas-cli@latest login`, then `npx eas-cli@latest init`. This command creates the project and writes `owner` and `extra.eas.projectId` into `app/app.json`. If it says that it cannot change a dynamic config, add the two values to `app.json` manually: `"owner": "<expo account>"` next to `"slug"`, and `"extra": { "eas": { "projectId": "<id>" } }`. Commit the change in a PR. The push code (`src/push/device.ts`) needs the project ID to get Expo push tokens.
+2. **Environment variables.** Set them as given in the table above.
+3. **iOS credentials.**
+   1. Run `npx eas-cli@latest credentials -p ios`, profile `production`.
+   2. Sign in with the Apple Developer account. Let EAS create the distribution certificate and the provisioning profile for `com.marboleda.shelfkin`.
+   3. Under Push Notifications, set up (generate) an APNs key. EAS turns on the Push Notifications capability for the bundle ID from the `aps-environment` entitlement that `expo-notifications` adds.
+   4. Add an App Store Connect API key (App Store Connect > Users and Access > Integrations, App Manager role) under "App Store Connect: Manage your API Key", for `eas submit`.
+4. **Android credentials.**
+   1. Run `npx eas-cli@latest credentials -p android`, profile `production`. Let EAS generate the upload keystore.
+   2. Go to Google Service Account > "Manage your Google Service Account Key for Push Notifications (FCM V1)". Upload the key that you created in the Firebase console (Project settings > Service accounts > Generate new private key).
+   3. Delete the downloaded key file.
+5. **Google Play Console.**
+   1. Create the app (package `com.marboleda.shelfkin`) and the internal testing track.
+   2. Google needs you to **upload the first AAB manually**. Build it (`npx eas-cli@latest build -p android --profile production`). Download the `.aab` from the build page. Upload it in Testing > Internal testing > Create new release.
+   3. **Complete the release**: add release notes, select Next > Save, then roll it out to internal testing. (Play Console can first ask you to complete the setup tasks of the app on the Dashboard.) Until the app has a rolled-out release, Play counts it as a draft app and accepts only draft releases. Then `eas submit -p android` fails with "Only releases with status draft may be created on draft app". The submit profile does not set `releaseStatus`. Thus, it creates `completed` releases and needs this first rollout.
+   4. Create a Google Cloud service account with a JSON key. Invite it in Play Console (Users and permissions) with release permissions for the app.
+   5. Add the key with `npx eas-cli@latest credentials -p android` > Google Service Account > "Manage your Google Service Account Key for submissions".
+
+   After this step, `eas submit -p android` uploads Android builds and releases them to internal testing.
+6. **Record the signing values** for universal links and app links in [the table below](#signing-values-for-universal-links-and-app-links). Replace the placeholders in `app/public/.well-known/` in a PR (#33).
 
 #### Building
 
@@ -816,13 +994,17 @@ npx eas-cli@latest build --profile preview --platform all
 npx eas-cli@latest build --profile production --platform all
 ```
 
-The `development` profile needs `expo-dev-client`, which is already in `app/package.json`, so EAS does not stop to install it and the build also works with `--non-interactive`. EAS prints a link to the build page, and the build is also listed under the project on expo.dev. A preview or production build that fails while reading the app config with "This build is missing its configuration" lists the EAS variables to fix.
+The `development` profile needs `expo-dev-client`. This package is already in `app/package.json`. Thus, EAS does not stop to install it, and the build also operates with `--non-interactive`. EAS shows a link to the build page. The build also shows under the project on expo.dev. A preview or production build can fail while it reads the app config, with "This build is missing its configuration". This message lists the EAS variables to correct.
 
 #### Installing preview and development builds on a phone
 
-- **Android:** open the build page on the phone (or scan its QR code) and install the APK. Allow installs from the browser when Android asks.
-- **iOS:** internal builds only install on registered devices. Register each iPhone once with `npx eas-cli@latest device:create` (it gives a link to open on the phone, which installs a profile), then build again so the provisioning profile includes it. On iOS 16 and later, turn on Settings > Privacy & Security > Developer Mode. Open the build page on the iPhone and install.
-- **Development build:** after installing, run `npx expo start` in `app/` on the same network and open the project from the development client: the Shelfkin app shows the `expo-dev-client` launcher, which lists dev servers on the network (or scan the QR code that `npx expo start` prints). To use the local API and Auth emulator, `app/.env.local` must use your computer's LAN IP for both `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` (see [app/README.md](app/README.md#sign-in-and-the-auth-emulator)).
+- **Android:** open the build page on the phone (or scan its QR code) and install the APK. When Android asks, allow installs from the browser.
+- **iOS:** internal builds install only on registered devices.
+  1. Register each iPhone one time with `npx eas-cli@latest device:create`. This command gives a link. Open the link on the phone to install a profile.
+  2. Build again, so that the provisioning profile includes the iPhone.
+  3. On iOS 16 and later, turn on Settings > Privacy & Security > Developer Mode.
+  4. Open the build page on the iPhone and install.
+- **Development build:** after you install it, run `npx expo start` in `app/` on the same network. Open the project from the development client. The Shelfkin app shows the `expo-dev-client` launcher, which lists the dev servers on the network. Or, scan the QR code that `npx expo start` shows. To use the local API and Auth emulator, `app/.env.local` must use the LAN IP of your computer for `EXPO_PUBLIC_API_URL` and for `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` (refer to [app/README.md](app/README.md#sign-in-and-the-auth-emulator)).
 
 #### Submitting to TestFlight and Google Play internal testing
 
@@ -833,55 +1015,55 @@ npx eas-cli@latest submit -p android --latest   # the latest production AAB to t
 npx eas-cli@latest build --profile production --platform all --auto-submit
 ```
 
-The first `eas submit -p ios` can create the app in App Store Connect. The build sets `ITSAppUsesNonExemptEncryption` to `false`, so App Store Connect does not ask about export compliance. Processing takes a few minutes before the build shows in TestFlight.
+The first `eas submit -p ios` can create the app in App Store Connect. The build sets `ITSAppUsesNonExemptEncryption` to `false`. Thus, App Store Connect does not ask about export compliance. Processing takes a few minutes. After processing, the build shows in TestFlight.
 
 #### Adding testers
 
-- **TestFlight:** App Store Connect > the app > TestFlight > Internal Testing. Create a group and add people who are users of the App Store Connect team (any role). Internal testers need no Beta App Review. They install the TestFlight app and accept the invitation.
-- **Google Play internal testing:** Play Console > Testing > Internal testing > Testers. Add an email list (up to 100 testers) and copy the opt-in link. Testers open the link with that Google account, accept, and install from Google Play.
+- **TestFlight:** go to App Store Connect > the app > TestFlight > Internal Testing. Create a group. Add persons who are users of the App Store Connect team (all roles). Internal testers need no Beta App Review. They install the TestFlight app and accept the invitation.
+- **Google Play internal testing:** go to Play Console > Testing > Internal testing > Testers. Add an email list (a maximum of 100 testers) and copy the opt-in link. Testers open the link with that Google account, accept, and install from Google Play.
 
 #### Versions and build numbers
 
-The version people see is `version` in `app/app.json` (`1.0.0`). Build numbers (`ios.buildNumber`, `android.versionCode`) are kept by EAS (`appVersionSource: remote`), and the `production` profile increments them on every build, so they are not in `app.json`. Show them with `npx eas-cli@latest build:version:get`. If a store already has a higher build number (for example, a build uploaded without EAS), set it once with `npx eas-cli@latest build:version:set -p <ios|android>`.
+The version that users see is `version` in `app/app.json` (`1.0.0`). EAS keeps the build numbers (`ios.buildNumber`, `android.versionCode`) (`appVersionSource: remote`). The `production` profile increases them at each build. Thus, they are not in `app.json`. To show them, use `npx eas-cli@latest build:version:get`. A store can already have a higher build number (for example, from a build that you uploaded without EAS). If this occurs, set the number one time with `npx eas-cli@latest build:version:set -p <ios|android>`.
 
 #### Signing values for universal links and app links
 
-#33's association files need these values. They are public and committed. Until they are known, `app/public/.well-known/` holds the `*_PLACEHOLDER_SEE_ISSUE_41` values (see [app/README.md](app/README.md#invite-links)).
+The association files of #33 need these values. The values are public and committed. Until they are known, `app/public/.well-known/` contains the `*_PLACEHOLDER_SEE_ISSUE_41` values (refer to [app/README.md](app/README.md#invite-links)).
 
-| Value | Where to find it | Recorded value | Goes into |
+| Value | Location | Recorded value | Destination |
 |---|---|---|---|
 | Apple Team ID | developer.apple.com > Account > Membership details (10 characters), or `npx eas-cli@latest credentials -p ios` | Not recorded yet | `apple-app-site-association`: replaces `APPLE_TEAM_ID_PLACEHOLDER_SEE_ISSUE_41` in `appIDs` and `appID` |
 | SHA-256 of the Android **upload key** | `npx eas-cli@latest credentials -p android` > the production keystore ("SHA256 Fingerprint") | Not recorded yet | `assetlinks.json`: replaces `UPLOAD_KEY_SHA256_PLACEHOLDER_SEE_ISSUE_41` |
 | SHA-256 of the **Google Play app signing key** | Play Console > the app > Test and release > App integrity > App signing ("App signing key certificate", SHA-256) | Not recorded yet | `assetlinks.json`: replaces `PLAY_APP_SIGNING_KEY_SHA256_PLACEHOLDER_SEE_ISSUE_41` |
 
-Fingerprints are upper-case hex pairs separated by colons (`AB:CD:…`, 32 pairs), which `__tests__/association-files-test.ts` checks. Play re-signs every build with the app signing key, so app links fail verification without its fingerprint. iOS reads the association file when the app is installed or updated, so after the web deploy publishes the new values, reinstall the app before checking links.
+Fingerprints are upper-case hex pairs with colons between them (`AB:CD:…`, 32 pairs). `__tests__/association-files-test.ts` checks this format. Play signs each build again with the app signing key. Thus, app links fail verification without its fingerprint. iOS reads the association file when you install or update the app. Thus, after the web deploy publishes the new values, install the app again before you check the links.
 
 #### Production checks after the first mobile builds
 
-Run these once and record the results on #41. Then run the deferred device checks of #33 and #34 with the same builds, and record those on their issues.
+Do these checks one time and record the results on #41. Then, with the same builds, do the deferred device checks of #33 and #34, and record those results on their issues.
 
-- `npx eas-cli@latest credentials -p ios` shows the APNs key for `com.marboleda.shelfkin`, and `-p android` shows the FCM V1 service account key. In the Apple Developer portal, the identifier has Push Notifications enabled.
-- A **development** build installs on a phone, loads JavaScript from `npx expo start`, and signs up and loads data against the local API and Auth emulator.
+- `npx eas-cli@latest credentials -p ios` shows the APNs key for `com.marboleda.shelfkin`. `-p android` shows the FCM V1 service account key. In the Apple Developer portal, the identifier has Push Notifications enabled.
+- A **development** build installs on a phone and loads JavaScript from `npx expo start`. It can sign up and load data with the local API and Auth emulator.
 - A **preview** build installs from the build page, and Settings shows "Server: Connected" (#24).
 - The **production** iOS build, uploaded with `eas submit`, is in TestFlight for the internal group. A tester installs it on an iPhone, signs up and sees an empty pantry.
 - The **production** Android AAB is on the internal testing track. A tester installs it from the opt-in link, signs up and sees an empty pantry.
-- TestFlight and Play Console show version 1.0.0 for both builds, and a second production build gets a higher build number.
-- App Store Connect accepted the build without orientation or iPad multitasking errors, and did not ask about export compliance.
-- The icon, the Android adaptive (and themed) icon, and the splash in light and dark mode look right on both phones.
+- TestFlight and Play Console show version 1.0.0 for the two builds. A second production build gets a higher build number.
+- App Store Connect accepted the build without orientation or iPad multitasking errors. It did not ask about export compliance.
+- The icon, the Android adaptive (and themed) icon, and the splash in light and dark mode are correct on the two phones.
 - The three signing values above are recorded, and the association files are updated.
 
 ### Expiry job in production
 
-The [expiry notification job](#expiry-notification-job) runs as the Cloud Run job `shelfkin-expiry-job`, started at minute 0 of every hour by the Cloud Scheduler job of the same name. Both are defined in `infra/expiry.tf`:
+The [expiry notification job](#expiry-notification-job) runs as the Cloud Run job `shelfkin-expiry-job`. The Cloud Scheduler job with the same name starts it at minute 0 of each hour. `infra/expiry.tf` defines the two jobs:
 
-- **The job** runs `/usr/local/bin/expiry-job` from the API image (Terraform sets the container `command`, because the image's default command is the API server and it has no `ENTRYPOINT`). It has 1 task, a 15-minute task timeout and at most 1 retry, so a failed run and its retry both finish within the hour they started in. It runs as the `expiry-job-runtime` service account, which has Cloud SQL Client and Secret Accessor on `api-database-url` and `expo-access-token` only.
-- **Database login**: `DATABASE_URL` comes from `api-database-url`, so the job logs in as `shelfkin_api` like the API, and every query runs as `shelfkin_app` through the #10 helper (see [Database roles in production](#database-roles-in-production)). It never gets the migrator's URL or any admin credentials.
-- **Image**: each API deploy points the job at the new image after the smoke checks pass (step 5 of [What a deploy does](#what-a-deploy-does)). Terraform ignores the image, so an apply never rolls it back.
-- **Schedule**: `0 * * * *` in `Etc/UTC`. Cloud Scheduler calls the Cloud Run Admin API (`POST https://run.googleapis.com/v2/projects/<project>/locations/<region>/jobs/shelfkin-expiry-job:run`) with an OAuth token for the `scheduler-invoker` service account, which is Cloud Run Invoker on this job and has no other role. Cloud Run Invoker can start the job but not with overrides. The scheduler runs in the `scheduler_region` variable, or in `region` when that is unset; set it only if Cloud Scheduler is not offered in `region` (it is offered in `us-central1`).
+- **The job** runs `/usr/local/bin/expiry-job` from the API image. Terraform sets the container `command`, because the default command of the image is the API server and the image has no `ENTRYPOINT`. The job has 1 task, a 15-minute task timeout and a maximum of 1 retry. Thus, a failed run and its retry both complete in the hour that they started in. The job runs as the `expiry-job-runtime` service account. This account has Cloud SQL Client, and Secret Accessor on `api-database-url` and `expo-access-token` only.
+- **Database login**: `DATABASE_URL` comes from `api-database-url`. Thus, the job logs in as `shelfkin_api`, the same as the API. All queries run as `shelfkin_app` through the #10 helper (refer to [Database roles in production](#database-roles-in-production)). The job never gets the URL of the migrator or admin credentials.
+- **Image**: each API deploy sets the job to the new image after the smoke checks pass (step 5 of [What a deploy does](#what-a-deploy-does)). Terraform ignores the image. Thus, an apply never rolls it back.
+- **Schedule**: `0 * * * *` in `Etc/UTC`. Cloud Scheduler calls the Cloud Run Admin API (`POST https://run.googleapis.com/v2/projects/<project>/locations/<region>/jobs/shelfkin-expiry-job:run`) with an OAuth token for the `scheduler-invoker` service account. This account is Cloud Run Invoker on this job and has no other role. Cloud Run Invoker can start the job, but not with overrides. The scheduler runs in the `scheduler_region` variable. If that variable is unset, it runs in `region`. Set `scheduler_region` only if Cloud Scheduler is not available in `region`. (It is available in `us-central1`.)
 
 #### Running it by hand
 
-Running the job with overrides (`--args`) needs Cloud Run Developer or Owner on the project. Run these from a machine with `gcloud` logged in, with `REGION=us-central1`:
+To run the job with overrides (`--args`), you need Cloud Run Developer or Owner on the project. Run these commands from a computer with `gcloud` logged in, with `REGION=us-central1`:
 
 ```sh
 # A normal run, as the schedule does it
@@ -897,12 +1079,12 @@ gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--n
 gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--dry-run,--now=2026-11-15T13:00:00Z
 ```
 
-`--args` replaces the job's (empty) arguments for that execution only, so the job still runs `/usr/local/bin/expiry-job`. The output is in the execution's logs (Cloud Run > Jobs > `shelfkin-expiry-job` > Executions, or `gcloud run jobs executions list --job shelfkin-expiry-job --region "$REGION"`).
+`--args` replaces the (empty) arguments of the job for that execution only. Thus, the job still runs `/usr/local/bin/expiry-job`. The output is in the logs of the execution (Cloud Run > Jobs > `shelfkin-expiry-job` > Executions, or `gcloud run jobs executions list --job shelfkin-expiry-job --region "$REGION"`).
 
 #### Missed and repeated runs
 
-- **A retry, or a second run in the same hour, sends nothing twice.** Each entry is recorded in `expiry_notifications` once it is announced to a user (#22), so a retry of a failed run (or a manual run in the same hour) only sends what the first attempt did not.
-- **A run more than an hour late skips users.** A run handles the users whose local time is 9:00-9:59 at the moment it runs (or at `--now`). If the 13:00 UTC run only starts at 14:05, the users whose 9am hour was 13:00 UTC are not handled, and nothing retries them later. They get their next push at their next 9am, which includes entries still expiring within 3 days. To catch up, replay the missed hour with `--now` set to its start, as above; the de-duplication makes that safe even if part of the hour was handled.
+- **A retry, or a second run in the same hour, does not send a push two times.** After the job tells a user about an entry, it records the entry in `expiry_notifications` (#22). Thus, a retry of a failed run (or a manual run in the same hour) sends only the items that the first attempt did not send.
+- **A run that is more than one hour late skips users.** A run processes the users whose local time is 9:00-9:59 at the time of the run (or at `--now`). Example: the 13:00 UTC run starts at 14:05. The job does not process the users whose 9am hour was 13:00 UTC, and no process tries them again later. They get their next push at their next 9am. That push includes the entries that still expire in 3 days or less. To catch up, replay the missed hour with `--now` set to the start of the hour, as above. The de-duplication makes this safe, also if the job processed part of the hour.
 
 #### Pausing and resuming the schedule
 
@@ -912,24 +1094,24 @@ gcloud scheduler jobs resume shelfkin-expiry-job --location "$REGION"
 gcloud scheduler jobs describe shelfkin-expiry-job --location "$REGION"   # state, lastAttemptTime, status
 ```
 
-(Use the `scheduler_region` value as the location if it is set.) Terraform ignores the paused state, so an apply does not resume a paused schedule. While paused, the "no successful run for 3 hours" alert fires after 3 hours; that is expected. Replay the hours you skipped with `--now` after resuming, if needed.
+If `scheduler_region` is set, use its value as the location. Terraform ignores the paused state. Thus, an apply does not resume a paused schedule. While the schedule is paused, the "no successful run for 3 hours" alert fires after 3 hours. This is expected. After you resume, replay the hours that you skipped with `--now`, if necessary.
 
 #### Alerts
 
-Alerts are emailed to the address in the `alert_email` Terraform variable (a Cloud Monitoring email notification channel). Two alert policies, in Monitoring > Alerting:
+Cloud Monitoring sends alerts by email to the address in the `alert_email` Terraform variable (a Cloud Monitoring email notification channel). There are two alert policies, in Monitoring > Alerting:
 
 | Policy | Fires when |
 |---|---|
-| `shelfkin-expiry-job: execution failed` | An execution failed after its retry (`run.googleapis.com/job/completed_execution_count` with `result = failed`). A task that fails once and then succeeds on the retry is not an alert. Usually emailed within about 10 minutes |
-| `shelfkin-expiry-job: no successful run for 3 hours` | No execution has succeeded for 3 hours (no `result = succeeded` data). Catches a paused, deleted or broken schedule, a job that cannot start, and repeated failures. Cloud Monitoring only evaluates a metric-absence condition once the metric has had data, so it starts watching after the first successful execution |
+| `shelfkin-expiry-job: execution failed` | An execution failed after its retry (`run.googleapis.com/job/completed_execution_count` with `result = failed`). A task that fails one time and is then successful on the retry does not cause an alert. The email usually arrives in about 10 minutes |
+| `shelfkin-expiry-job: no successful run for 3 hours` | No execution was successful for 3 hours (no `result = succeeded` data). This alert finds a paused, deleted or broken schedule, a job that cannot start, and repeated failures. Cloud Monitoring examines a metric-absence condition only after the metric has data. Thus, this alert starts to monitor after the first successful execution |
 
-The job exits 1 when any user failed, so a partial failure (for example Expo rejecting one user's pushes after its retries) fails the execution and alerts too. Each email links to the policy, whose documentation points here.
+The job exits with code 1 when one or more users failed. Thus, a partial failure (for example, Expo rejects the pushes of one user after its retries) makes the execution fail and also causes an alert. Each email has a link to the policy. The documentation of the policy refers to this section.
 
 To change the address, set `alert_email` in `infra/terraform.tfvars` and apply.
 
 #### Finding each run's summary
 
-Every run ends with one `expiry job finished` log line with `now`, `dry_run`, `users_processed`, `pushes_sent`, `failures`, `receipts_processed` and `tokens_deleted`. In Logs Explorer (Logging > Logs Explorer), run this query and save it (Save > name it `shelfkin-expiry-job summaries`):
+Each run ends with one `expiry job finished` log line. This line has `now`, `dry_run`, `users_processed`, `pushes_sent`, `failures`, `receipts_processed` and `tokens_deleted`. In Logs Explorer (Logging > Logs Explorer), run this query and save it (Save > name it `shelfkin-expiry-job summaries`):
 
 ```text
 resource.type="cloud_run_job"
@@ -937,23 +1119,23 @@ resource.labels.job_name="shelfkin-expiry-job"
 jsonPayload.msg="expiry job finished"
 ```
 
-Add `jsonPayload.failures>0` to see only runs with failures. The same from the command line:
+To see only runs with failures, add `jsonPayload.failures>0`. To do the same from the command line, use this command:
 
 ```sh
 gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="shelfkin-expiry-job" AND jsonPayload.msg="expiry job finished"' \
   --freshness=1d --format='table(timestamp, jsonPayload.now, jsonPayload.users_processed, jsonPayload.pushes_sent, jsonPayload.failures)'
 ```
 
-Viewing needs Logs Viewer on the project.
+To see the logs, you need Logs Viewer on the project.
 
 #### Setting `EXPO_ACCESS_TOKEN`
 
-The job only needs an Expo access token if [enhanced push security](https://docs.expo.dev/push-notifications/sending-notifications/#additional-security) is turned on for the Expo project (#41). Otherwise leave the secret empty and `expo_access_token_enabled` off; the job then sends no token.
+The job needs an Expo access token only if [enhanced push security](https://docs.expo.dev/push-notifications/sending-notifications/#additional-security) is on for the Expo project (#41). If it is not on, keep the secret empty and keep `expo_access_token_enabled` off. The job then sends no token.
 
-Terraform creates the Secret Manager secret `expo-access-token` but never a value, so the token is never in code or Terraform state. A secret with no version cannot be passed to the job (the execution would fail to start), so the job only reads it once the `expo_access_token_enabled` variable is `true`. To turn it on:
+Terraform creates the Secret Manager secret `expo-access-token`, but it never creates a value. Thus, the token is never in the code or in the Terraform state. The job cannot get a secret that has no version. (The execution would not start.) Thus, the job reads the secret only after the `expo_access_token_enabled` variable is `true`. To turn it on, do these steps:
 
-1. In the Expo account that owns the EAS project, create an access token (expo.dev > Account settings > Access tokens). Turn on enhanced push security for the project only after step 3, or pushes fail in between.
-2. Add it as a version, without it landing in your shell history:
+1. In the Expo account that owns the EAS project, create an access token (expo.dev > Account settings > Access tokens). Turn on enhanced push security for the project only after step 3. If you turn it on before step 3, pushes fail until step 3 is complete.
+2. Add the token as a version. This procedure prevents the token from going into your shell history:
 
    ```sh
    read -rs EXPO_TOKEN   # paste the token, then Enter
@@ -961,18 +1143,24 @@ Terraform creates the Secret Manager secret `expo-access-token` but never a valu
    unset EXPO_TOKEN
    ```
 
-3. Set `expo_access_token_enabled = true` in `infra/terraform.tfvars` and apply. The plan must show only the `EXPO_ACCESS_TOKEN` env var added to `google_cloud_run_v2_job.expiry`.
-4. Run a dry run and then a normal run by hand (above) and check that they succeed.
+3. Set `expo_access_token_enabled = true` in `infra/terraform.tfvars` and apply. The plan must show only one change: the `EXPO_ACCESS_TOKEN` env var added to `google_cloud_run_v2_job.expiry`.
+4. Do a dry run and then a normal run manually (above). Make sure that they are successful.
 
-The job reads the `latest` version when each execution starts, so to rotate the token add a new version (step 2), check the next run, then disable the old version with `gcloud secrets versions disable <n> --secret expo-access-token`. Nothing needs to be redeployed.
+The job reads the `latest` version when each execution starts. To rotate the token, do these steps:
+
+1. Add a new version (step 2).
+2. Check the next run.
+3. Disable the old version with `gcloud secrets versions disable <n> --secret expo-access-token`.
+
+You do not need to deploy again.
 
 #### Owner rollout (#40)
 
-Done once by the project owner after this change is merged. Needs the same account as [Infrastructure](#infrastructure) (Owner covers Cloud Run Admin, Cloud Scheduler Admin, Monitoring Admin, Secret Manager Admin and IAM admin) and the inbox for `alert_email`. Record the results on #40.
+The project owner does these steps one time after this change is merged. You need the same account as in [Infrastructure](#infrastructure). (Owner includes Cloud Run Admin, Cloud Scheduler Admin, Monitoring Admin, Secret Manager Admin and IAM admin.) You also need the inbox for `alert_email`. Record the results on #40.
 
-1. **Merge.** The automatic deploy runs as before. Its "Update the expiry job" step warns that `shelfkin-expiry-job` does not exist yet and skips; the migrate job still gets its overrides, so the deploy passes.
+1. **Merge.** The automatic deploy runs as before. Its "Update the expiry job" step gives a warning that `shelfkin-expiry-job` does not exist yet, and skips. The migrate job still gets its overrides. Thus, the deploy passes.
 2. **Set `alert_email`** in `infra/terraform.tfvars`.
-3. **Apply from `main`**, just after the start of an hour, so step 4 is done before the first scheduled run:
+3. **Apply from `main`** immediately after the start of an hour. Then you can complete step 4 before the first scheduled run:
 
    ```sh
    git checkout main && git pull
@@ -980,16 +1168,31 @@ Done once by the project owner after this change is merged. Needs the same accou
    terraform -chdir=infra apply
    ```
 
-   The plan must show **15 to add, 1 to change, 0 to destroy**: the 2 APIs (`cloudscheduler`, `monitoring`), the `expiry-job-runtime` and `scheduler-invoker` service accounts and their 5 IAM grants (Cloud SQL Client, Secret Accessor on the two secrets, Cloud Run Invoker on the job, and the deployer's Service Account User on `expiry-job-runtime`), the `expo-access-token` secret, the `shelfkin-expiry-job` Cloud Run job and Cloud Scheduler job, the notification channel and 2 alert policies; and an in-place update of `google_cloud_run_v2_job.migrate` adding only `args` and the `API_DB_ROLE` env var. Until step 4 the job has the placeholder image, so a scheduled run would fail and send an alert email.
-4. **Deploy by hand:** `gh workflow run deploy-api.yml --ref main`. The run summary must show `shelfkin-expiry-job image updated: yes`. Then `terraform -chdir=infra plan` must show "No changes".
-5. **Bare migrate run:** `gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait` succeeds, and its log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`.
-6. **Expo token:** check whether enhanced push security is on for the Expo project. If it is, follow [Setting `EXPO_ACCESS_TOKEN`](#setting-expo_access_token); if not, leave it off. If it is **already on**, do this right after step 4, before the first scheduled hour: until the token is set, every run's pushes are rejected and the run fails.
-7. **Runs by hand:** `gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait` succeeds, and its `expiry job finished` line has `failures` 0. With `--args=--dry-run`, the log shows `dry run: would send expiry push` lines (if any user is at 9am; use `--args=--dry-run,--now=<an hour when a test user is at 9am>` to be sure) and `dry_run: true`, and the test user's device receives nothing.
-8. **Alert test (once):** `gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--now=bad`. The command fails (both attempts exit 2, as expected), and an email from `shelfkin-expiry-job: execution failed` arrives at `alert_email` within about 10 minutes. Note the time sent and received on #40. The incident closes itself after an hour.
-9. **After a few hours:** `gcloud run jobs executions list --job shelfkin-expiry-job --region "$REGION"` shows one execution per hour at minute 0 (plus your manual ones), and `gcloud scheduler jobs describe shelfkin-expiry-job --location "$REGION"` shows `state: ENABLED` and a recent `lastAttemptTime` with no error `status`. The Cloud Scheduler console shows the last run as successful. Also check the label the 3-hour alert relies on: in Monitoring > Metrics Explorer, select `run.googleapis.com/job/completed_execution_count` on resource `cloud_run_job`, filter `job_name = shelfkin-expiry-job` and group by `result`. There must be a `result="succeeded"` series (and `failed` from step 8). The Cloud Run docs do not list the label's values; if successes are labelled differently, the absence alert would never fire, so fix the `succeeded` (and if needed `failed`) value in the alert filters in `infra/expiry.tf` and apply.
-10. **Logs query:** save the [summary query](#finding-each-runs-summary) in Logs Explorer and check it lists one line per run.
+   The plan must show **15 to add, 1 to change, 0 to destroy**:
+   - The 2 APIs (`cloudscheduler`, `monitoring`).
+   - The `expiry-job-runtime` and `scheduler-invoker` service accounts and their 5 IAM grants (Cloud SQL Client, Secret Accessor on the two secrets, Cloud Run Invoker on the job, and Service Account User on `expiry-job-runtime` for the deployer).
+   - The `expo-access-token` secret.
+   - The `shelfkin-expiry-job` Cloud Run job and Cloud Scheduler job.
+   - The notification channel and 2 alert policies.
+   - An in-place update of `google_cloud_run_v2_job.migrate` that adds only `args` and the `API_DB_ROLE` env var.
 
-If the scheduler's attempts fail with `PERMISSION_DENIED`, check that `scheduler-invoker` is Cloud Run Invoker on the job (`gcloud run jobs get-iam-policy shelfkin-expiry-job --region "$REGION"`) and that the Cloud Scheduler service agent (`service-<project number>@gcp-sa-cloudscheduler.iam.gserviceaccount.com`) has the Cloud Scheduler Service Agent role on the project, which Google grants when the API is enabled.
+   Until step 4, the job has the placeholder image. Thus, a scheduled run would fail and send an alert email.
+4. **Deploy manually:** `gh workflow run deploy-api.yml --ref main`. The run summary must show `shelfkin-expiry-job image updated: yes`. Then `terraform -chdir=infra plan` must show "No changes".
+5. **Bare migrate run:** `gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait` is successful. Its log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`.
+6. **Expo token:** find out if enhanced push security is on for the Expo project. If it is on, obey [Setting `EXPO_ACCESS_TOKEN`](#setting-expo_access_token). If it is not on, keep it off. If it is **already on**, do this immediately after step 4, before the first scheduled hour. Until the token is set, Expo rejects the pushes of each run, and the run fails.
+7. **Manual runs:** `gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait` is successful. Its `expiry job finished` line has `failures` 0. With `--args=--dry-run`, the log shows `dry run: would send expiry push` lines (if a user is at 9am) and `dry_run: true`. The device of the test user receives nothing. To make sure that a user is at 9am, use `--args=--dry-run,--now=<an hour when a test user is at 9am>`.
+8. **Alert test (one time):** run `gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--now=bad`. The command fails (the two attempts exit with code 2, as expected). An email from `shelfkin-expiry-job: execution failed` arrives at `alert_email` in about 10 minutes. Write the time sent and the time received on #40. The incident closes automatically after one hour.
+9. **After a few hours:**
+   - `gcloud run jobs executions list --job shelfkin-expiry-job --region "$REGION"` shows one execution each hour at minute 0 (and your manual executions).
+   - `gcloud scheduler jobs describe shelfkin-expiry-job --location "$REGION"` shows `state: ENABLED` and a recent `lastAttemptTime` with no error `status`.
+   - The Cloud Scheduler console shows that the last run was successful.
+   - Check the label that the 3-hour alert uses. In Monitoring > Metrics Explorer, select `run.googleapis.com/job/completed_execution_count` on resource `cloud_run_job`. Filter `job_name = shelfkin-expiry-job` and group by `result`. There must be a `result="succeeded"` series (and `failed` from step 8). The Cloud Run documentation does not list the values of the label. If successes have a different label, the absence alert never fires. In that case, correct the `succeeded` value (and, if necessary, the `failed` value) in the alert filters in `infra/expiry.tf` and apply.
+10. **Logs query:** save the [summary query](#finding-each-runs-summary) in Logs Explorer. Make sure that it lists one line for each run.
+
+The attempts of the scheduler can fail with `PERMISSION_DENIED`. If this occurs, do these checks:
+
+- Make sure that `scheduler-invoker` is Cloud Run Invoker on the job (`gcloud run jobs get-iam-policy shelfkin-expiry-job --region "$REGION"`).
+- Make sure that the Cloud Scheduler service agent (`service-<project number>@gcp-sa-cloudscheduler.iam.gserviceaccount.com`) has the Cloud Scheduler Service Agent role on the project. Google gives this role when the API is enabled.
 
 ## Docs
 
