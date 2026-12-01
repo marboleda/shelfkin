@@ -48,6 +48,7 @@ mock_provider "random" {
 }
 
 variables {
+  environment       = "dev"
   project_id        = "test-project"
   region            = "europe-west1"
   billing_account   = "012345-6789AB-CDEF01"
@@ -393,8 +394,18 @@ run "workload_identity" {
   command = plan
 
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository == 'marboleda/shelfkin' && assertion.ref == 'refs/heads/main' && assertion.event_name in ['workflow_run', 'workflow_dispatch']"
-    error_message = "Only workflow_run and workflow_dispatch runs of marboleda/shelfkin on refs/heads/main may get a token"
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository == 'marboleda/shelfkin' && assertion.ref == 'refs/heads/main' && assertion.event_name in ['workflow_run', 'workflow_dispatch'] && assertion.environment == 'dev'"
+    error_message = "dev: only workflow_run and workflow_dispatch runs of marboleda/shelfkin on refs/heads/main, in the dev environment, may get a token"
+  }
+
+  assert {
+    condition = google_iam_workload_identity_pool_provider.github.attribute_mapping == tomap({
+      "google.subject"        = "assertion.sub"
+      "attribute.repository"  = "assertion.repository"
+      "attribute.ref"         = "assertion.ref"
+      "attribute.environment" = "assertion.environment"
+    })
+    error_message = "The provider must map the token's environment claim (and keep sub, repository and ref)"
   }
 
   assert {
@@ -406,6 +417,54 @@ run "workload_identity" {
     condition     = google_service_account_iam_member.github_impersonates_deployer.role == "roles/iam.workloadIdentityUser"
     error_message = "The pool must be allowed to impersonate github-deployer"
   }
+
+  # Unchanged IDs: per project, so prod reuses them, and dev must not replace
+  # its pool or provider (#140).
+  assert {
+    condition = (
+      google_iam_workload_identity_pool.github.workload_identity_pool_id == "github" &&
+      google_iam_workload_identity_pool_provider.github.workload_identity_pool_provider_id == "github-actions"
+    )
+    error_message = "The pool and provider IDs must stay github and github-actions"
+  }
+}
+
+run "workload_identity_prod" {
+  command = plan
+
+  variables {
+    environment = "prod"
+  }
+
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository == 'marboleda/shelfkin' && assertion.ref == 'refs/heads/main' && assertion.event_name == 'workflow_dispatch' && assertion.environment == 'prod'"
+    error_message = "prod: only workflow_dispatch runs of marboleda/shelfkin on refs/heads/main, in the prod environment, may get a token (never workflow_run)"
+  }
+
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.environment"] == "assertion.environment"
+    error_message = "The provider must map the token's environment claim"
+  }
+}
+
+run "environment_must_be_dev_or_prod" {
+  command = plan
+
+  variables {
+    environment = "staging"
+  }
+
+  expect_failures = [var.environment]
+}
+
+run "environment_is_case_sensitive" {
+  command = plan
+
+  variables {
+    environment = "Prod"
+  }
+
+  expect_failures = [var.environment]
 }
 
 run "firebase" {
@@ -471,6 +530,29 @@ run "budget" {
   assert {
     condition     = google_billing_budget.project.budget_filter[0].projects == toset(["projects/123456789012"])
     error_message = "Budget must be scoped to this project"
+  }
+
+  assert {
+    condition     = google_billing_budget.project.display_name == "test-project monthly (dev)"
+    error_message = "The budget name must name the project and the environment"
+  }
+}
+
+run "budget_prod" {
+  command = plan
+
+  variables {
+    environment   = "prod"
+    project_id    = "test-project-prod"
+    budget_amount = 50
+  }
+
+  assert {
+    condition = (
+      google_billing_budget.project.display_name == "test-project-prod monthly (prod)" &&
+      google_billing_budget.project.amount[0].specified_amount[0].units == "50"
+    )
+    error_message = "The prod budget must name prod and use its own budget_amount"
   }
 }
 
@@ -766,6 +848,32 @@ run "expiry_alerts" {
       google_monitoring_alert_policy.expiry_job_not_succeeding.conditions[0].condition_absent[0].duration == "10800s"
     )
     error_message = "The absence alert must fire when no execution has succeeded for 3 hours"
+  }
+
+  assert {
+    condition = (
+      google_monitoring_notification_channel.alert_email.display_name == "Shelfkin dev alerts (alerts@example.com)" &&
+      google_monitoring_alert_policy.expiry_job_failed.display_name == "shelfkin-expiry-job (dev): execution failed" &&
+      google_monitoring_alert_policy.expiry_job_not_succeeding.display_name == "shelfkin-expiry-job (dev): no successful run for 3 hours"
+    )
+    error_message = "The notification channel and both alert policies must name the environment"
+  }
+}
+
+run "expiry_alerts_prod" {
+  command = plan
+
+  variables {
+    environment = "prod"
+  }
+
+  assert {
+    condition = (
+      google_monitoring_notification_channel.alert_email.display_name == "Shelfkin prod alerts (alerts@example.com)" &&
+      google_monitoring_alert_policy.expiry_job_failed.display_name == "shelfkin-expiry-job (prod): execution failed" &&
+      google_monitoring_alert_policy.expiry_job_not_succeeding.display_name == "shelfkin-expiry-job (prod): no successful run for 3 hours"
+    )
+    error_message = "In prod, the notification channel and both alert policies must name prod"
   }
 }
 

@@ -218,7 +218,7 @@ resource "google_cloud_scheduler_job" "expiry" {
 # --- Alerting ---
 
 resource "google_monitoring_notification_channel" "alert_email" {
-  display_name = "Shelfkin alerts (${var.alert_email})"
+  display_name = "Shelfkin ${var.environment} alerts (${var.alert_email})"
   type         = "email"
 
   labels = {
@@ -238,7 +238,7 @@ locals {
 
 # An execution only fails once its task has failed on the retry too.
 resource "google_monitoring_alert_policy" "expiry_job_failed" {
-  display_name = "${local.expiry_job_name}: execution failed"
+  display_name = "${local.expiry_job_name} (${var.environment}): execution failed"
   combiner     = "OR"
 
   conditions {
@@ -276,7 +276,7 @@ resource "google_monitoring_alert_policy" "expiry_job_failed" {
 
 # Catches a paused, deleted or broken schedule as well as repeated failures.
 resource "google_monitoring_alert_policy" "expiry_job_not_succeeding" {
-  display_name = "${local.expiry_job_name}: no successful run for 3 hours"
+  display_name = "${local.expiry_job_name} (${var.environment}): no successful run for 3 hours"
   combiner     = "OR"
 
   conditions {

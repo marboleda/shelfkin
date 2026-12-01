@@ -1,0 +1,172 @@
+name: Deploy to prod
+
+# Deploys one commit that is already deployed to dev to the prod GCP and
+# Firebase project: the API (deploy-api.yml) and the web app
+# (deploy-web.yml), built again from that commit with the prod variables.
+# See "Deploying to prod" in the README.
+#
+# Started only by hand, on main. The check job decides which commit to deploy
+# and refuses before anyone is asked to approve and before anything touches
+# Google. Then the two deploy jobs run in the GitHub environment prod. GitHub
+# waits for a required reviewer before each deploy job starts. Each called
+# workflow runs its own check job first. Thus, the two deploy jobs can ask
+# for approval at different times, and a second approval can be necessary.
+# The prod project's Workload Identity provider (infra/wif.tf) admits only
+# workflow_dispatch tokens on refs/heads/main from the prod environment.
+run-name: Deploy to prod (${{ inputs.sha || 'newest dev commit' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit on main to deploy (full or unique short SHA). Empty deploys the newest commit on main that is deployed to dev.
+        type: string
+        required: false
+        default: ''
+
+# One prod run at a time, never cancelled half way (a migration may be
+# running). The deploy jobs also have per-environment groups
+# (deploy-api-prod, deploy-web-prod), so prod never waits for, or cancels,
+# a dev deploy.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  # Picks and checks the commit. No Google credentials and no environment.
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Refuse other branches
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Deploy to prod runs only on main, not ${GITHUB_REF}. Start it with --ref main."
+            echo "**Refused:** Deploy to prod runs only on \`main\`, not \`${GITHUB_REF}\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      # The whole history of main, to resolve short SHAs and to compare
+      # commits. No token is kept in .git.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick and check the commit
+        id: pick
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          refuse() {
+            echo "::error::$1"
+            echo "**Refused:** $1" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
+          # The contexts of a commit's statuses whose latest state is success.
+          # Callers refuse if GitHub cannot be read, rather than guess.
+          succeeded() {
+            gh api "repos/${GITHUB_REPOSITORY}/commits/$1/status?per_page=100" \
+              --jq '.statuses[] | select(.state == "success") | .context'
+          }
+
+          # $1: the output of succeeded.
+          on_dev() {
+            grep -qx 'deploy/dev-api' <<< "$1" && grep -qx 'deploy/dev-web' <<< "$1"
+          }
+
+          main="$(git rev-parse origin/main)"
+          input="$(printf '%s' "$INPUT_SHA" | tr -d '[:space:]' | tr 'A-F' 'a-f')"
+
+          if [ -z "$input" ]; then
+            # Dev deploys only the tip of main, so only first-parent commits
+            # can have the dev statuses.
+            sha=""
+            for c in $(git rev-list --first-parent --max-count=200 "$main"); do
+              ok="$(succeeded "$c")" || refuse "Could not read the commit statuses of ${c}."
+              if on_dev "$ok"; then
+                sha="$c"
+                break
+              fi
+            done
+            if [ -z "$sha" ]; then
+              refuse "None of the newest 200 commits on main (${main}) is deployed to dev yet: none has both deploy/dev-api and deploy/dev-web set to success."
+            fi
+          else
+            if ! [[ "$input" =~ ^[0-9a-f]{7,40}$ ]]; then
+              refuse "'${input}' is not a commit SHA (7 to 40 hexadecimal digits)."
+            fi
+            if ! sha="$(git rev-parse --verify --quiet "${input}^{commit}" 2> /dev/null)"; then
+              refuse "'${input}' is not a full or unique short SHA of a commit in this repository."
+            fi
+            if ! git merge-base --is-ancestor "$sha" "$main"; then
+              refuse "Commit ${sha} is not on main."
+            fi
+            ok="$(succeeded "$sha")" || refuse "Could not read the commit statuses of ${sha}."
+            if ! on_dev "$ok"; then
+              refuse "Commit ${sha} is not deployed to dev yet: it needs both deploy/dev-api and deploy/dev-web set to success."
+            fi
+          fi
+
+          # Never go backwards. Each prod deploy sets deploy/prod-api and
+          # deploy/prod-web on its commit; if a newer commit on main has one,
+          # this commit is older than what prod runs (or ran). The same
+          # commit again is allowed.
+          for c in $(git rev-list --first-parent "${sha}..${main}"); do
+            ok="$(succeeded "$c")" || refuse "Could not read the commit statuses of ${c}."
+            if grep -qxE 'deploy/prod-(api|web)' <<< "$ok"; then
+              refuse "Commit ${sha} is older than ${c}, which is already deployed to prod. To roll back prod, follow \"Rolling back prod\" in the README."
+            fi
+          done
+
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          subject="$(git log -1 --format=%s "$sha")"
+          echo "::notice::Deploying ${sha} to prod: ${subject}"
+          {
+            echo "### Deploy to prod"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`${sha}\` |"
+            echo "| Subject | ${subject} |"
+            echo "| Requested | \`${input:-newest commit on dev}\` |"
+            echo ""
+            echo "The commit is on \`main\` and deployed to dev. The \`api\` and \`web\` jobs wait for approval in the \`prod\` environment."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The same steps as the dev deploys, in the prod environment. GitHub asks
+  # for approval of both jobs at the same time.
+  api:
+    name: api
+    needs: check
+    permissions:
+      contents: read
+      id-token: write
+      statuses: write
+    uses: ./.github/workflows/deploy-api.yml
+    with:
+      environment: prod
+      sha: ${{ needs.check.outputs.sha }}
+
+  web:
+    name: web
+    needs: check
+    permissions:
+      contents: read
+      id-token: write
+      statuses: write
+    uses: ./.github/workflows/deploy-web.yml
+    with:
+      environment: prod
+      sha: ${{ needs.check.outputs.sha }}
