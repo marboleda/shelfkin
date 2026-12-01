@@ -147,6 +147,8 @@ type SavedData = {
   members?: Record<string, unknown[]>;
   /** When the data was fetched. */
   fetchedAt?: number;
+  /** When locations and categories were fetched (they are fetched once), if not `fetchedAt`. */
+  referenceFetchedAt?: number;
   buster?: string;
   /** When the cache was saved. */
   savedAt?: number;
@@ -162,6 +164,7 @@ async function saveCache(forUid: string, data: SavedData = {}) {
     categories = true,
     members = {},
     fetchedAt = Date.now() - 2 * HOUR,
+    referenceFetchedAt = fetchedAt,
     buster = cacheBuster(),
     savedAt = Date.now(),
   } = data;
@@ -175,8 +178,9 @@ async function saveCache(forUid: string, data: SavedData = {}) {
   for (const [householdId, list] of Object.entries(members)) {
     client.setQueryData(queryKeys.households.members(householdId), list, options);
   }
-  if (locations) client.setQueryData(queryKeys.locations(), TEST_LOCATIONS, options);
-  if (categories) client.setQueryData(queryKeys.categories(), TEST_CATEGORIES, options);
+  const referenceOptions = { updatedAt: referenceFetchedAt };
+  if (locations) client.setQueryData(queryKeys.locations(), TEST_LOCATIONS, referenceOptions);
+  if (categories) client.setQueryData(queryKeys.categories(), TEST_CATEGORIES, referenceOptions);
   await AsyncStorage.setItem(
     cacheStorageKey(forUid),
     JSON.stringify({ buster, timestamp: savedAt, clientState: savedClientState(client) }),
@@ -444,6 +448,18 @@ describe('the saved cache', () => {
 
     expect(await screen.findByTestId('households-offline')).toBeTruthy();
     await waitFor(() => expect(storedCache(uid)).toBeUndefined());
+  });
+
+  test('locations and categories fetched more than 30 days ago are kept while the rest is fresh', async () => {
+    await saveCache(uid, { referenceFetchedAt: Date.now() - CACHE_MAX_AGE_MS - HOUR });
+    await setOnline(false);
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+
+    expect((await screen.findAllByText('Milk')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('pantry-offline')).toBeNull();
+    expect(appQueryClient().getQueryData(queryKeys.locations())).toEqual(TEST_LOCATIONS);
+    expect(appQueryClient().getQueryData(queryKeys.categories())).toEqual(TEST_CATEGORIES);
+    expect(storedCache(uid)).toBeDefined();
   });
 
   test('fetched more than 30 days ago, it is discarded even if it was saved again since (an offline launch)', async () => {

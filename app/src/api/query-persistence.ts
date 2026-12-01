@@ -5,8 +5,9 @@
 // restored only once Firebase reports that user (see query-provider.tsx).
 // Only the queries a read-only offline app needs are saved, and only their
 // data, never an error. A cache saved by another app version (the "buster"),
-// or that cannot be read, is thrown away, and so is data fetched from the
-// server more than 30 days ago (saving again offline does not make it newer).
+// or that cannot be read, is thrown away, and so is a cache whose newest data
+// was fetched from the server more than 30 days ago (saving again offline does
+// not make it newer).
 // Storage that fails never stops the app: it works as before, without a saved cache.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -140,23 +141,33 @@ function deserialize(value: string): PersistedClient {
 }
 
 /**
- * The saved queries that were fetched from the server within `maxAge` of
- * `now`. Their `dataUpdatedAt` is when the server sent the data; the time the
- * cache was written is not used, since every save (even offline) renews it.
+ * When the saved data was last fetched from the server: the newest
+ * `dataUpdatedAt` of the saved queries, or null when there is none. The time
+ * the cache was written is not used, since every save (even offline) renews it.
  */
-export function freshQueries(
+export function lastFetchedAt(clientState: PersistedClient['clientState']): number | null {
+  let newest: number | null = null;
+  for (const query of clientState.queries ?? []) {
+    const fetchedAt = query.state?.dataUpdatedAt;
+    if (typeof fetchedAt === 'number' && fetchedAt > 0 && (newest === null || fetchedAt > newest)) newest = fetchedAt;
+  }
+  return newest;
+}
+
+/**
+ * The saved queries to restore, or null when the whole cache is too old:
+ * nothing in it was fetched from the server within `maxAge` of `now`. The
+ * cache expires as a whole, so a query that is fetched only once (locations,
+ * categories) is kept as long as the rest of the cache is fresh.
+ */
+export function restorableState(
   clientState: PersistedClient['clientState'],
   now = Date.now(),
   maxAge = CACHE_MAX_AGE_MS,
-): PersistedClient['clientState'] {
-  return {
-    ...clientState,
-    queries: (clientState.queries ?? []).filter((query) => {
-      const fetchedAt = query.state?.dataUpdatedAt;
-      return typeof fetchedAt === 'number' && fetchedAt > 0 && now - fetchedAt <= maxAge;
-    }),
-    mutations: [],
-  };
+): PersistedClient['clientState'] | null {
+  const newest = lastFetchedAt(clientState);
+  if (newest === null || now - newest > maxAge) return null;
+  return { ...clientState, mutations: [] };
 }
 
 export type CacheSession = {
@@ -202,8 +213,8 @@ export function createCacheSession(queryClient: QueryClient, uid: string): Cache
         await persister.removeClient();
         return;
       }
-      const clientState = freshQueries(saved.clientState);
-      if (clientState.queries.length === 0) {
+      const clientState = restorableState(saved.clientState);
+      if (!clientState) {
         await persister.removeClient();
         return;
       }
