@@ -2,7 +2,7 @@
 # for this project crosses each threshold.
 resource "google_billing_budget" "project" {
   billing_account = var.billing_account
-  display_name    = "${var.project_id} monthly"
+  display_name    = "${var.project_id} monthly (${var.environment})"
 
   budget_filter {
     projects = ["projects/${data.google_project.this.number}"]

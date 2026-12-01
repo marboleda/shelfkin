@@ -7,8 +7,10 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# Terraform (infra/): provider cache, state and real variable values
+# Terraform (infra/): provider cache, state and real variable values. One data
+# directory per environment (TF_DATA_DIR=.terraform-dev / .terraform-prod).
 .terraform/
+.terraform-*/
 *.tfstate
 *.tfstate.*
 *.tfvars

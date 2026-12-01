@@ -292,17 +292,47 @@ npm run test:app         # Jest in app/
 
 ## Production
 
-This section tells you how to set up, deploy and operate the production GCP and Firebase project. You need this section only if you own or maintain a production instance.
+This section tells you how to set up, deploy and operate the Shelfkin environments in GCP and Firebase. You need this section only if you own or maintain a Shelfkin instance.
 
-1. Create the project and its resources with Terraform ([Infrastructure](#infrastructure)).
-2. Copy the Terraform outputs into GitHub Actions and EAS ([Outputs](#outputs-to-github-actions-and-eas-variables)).
-3. Deploy the API and the web app. This occurs automatically after each push to `main` that passes CI ([Deploying the API](#deploying-the-api), [Deploying the web app](#deploying-the-web-app)).
+1. Create the project of each environment and its resources with Terraform ([Infrastructure](#infrastructure)).
+2. Create the GitHub environments and copy the Terraform outputs into them ([GitHub environments](#github-environments), [Outputs](#outputs-to-github-actions-and-eas-variables)).
+3. Deploy the API and the web app. Dev deploys automatically after each push to `main` that passes CI ([Deploying the API](#deploying-the-api), [Deploying the web app](#deploying-the-web-app)). Prod deploys only when you start "Deploy to prod" and approve it ([Deploying to prod](#deploying-to-prod)).
 4. Build and release the mobile apps ([Mobile releases](#mobile-releases)).
 5. Operate the hourly expiry job ([Expiry job in production](#expiry-job-in-production)).
 
+### Environments
+
+Shelfkin has two environments, dev and prod. Each environment is a separate GCP and Firebase project. The same Terraform code in `infra/` makes the two projects. The projects share no data, no accounts and no IAM.
+
+| | dev | prod |
+|---|---|---|
+| GCP and Firebase project | `shelfkin-514420` | The prod project ID. The owner selects it in the [owner rollout](#owner-rollout-140) |
+| Hosting site and URL | `shelfkin-5da75`, `https://shelfkin-5da75.web.app` | The prod site ID, `https://<prod site>.web.app` |
+| How it is deployed | Automatically, after each push to `main` that passes CI | Manually, with the "Deploy to prod" workflow, after approval in the `prod` GitHub environment ([Deploying to prod](#deploying-to-prod)) |
+| Budget (`budget_amount`) | 25 | 50 |
+| Who uses it | Development, `preview` builds and peer reviewers | Store builds and real users |
+| Data | The existing accounts and pantries | It starts empty. Nothing is copied from dev |
+| Expiry job and its alerts | Yes | Yes |
+
+All alerts of the two environments go to `alert_email`. The names of the budget and of the alerts include the environment, for example `shelfkin-514420 monthly (dev)` and `shelfkin-expiry-job (prod): execution failed`.
+
+The commands in this section use these shell variables. Set them for the environment that you work on before you run a command. Each `gcloud` command has `--project "$PROJECT_ID"`, so the command operates only on that environment:
+
+```sh
+# dev
+ENVIRONMENT=dev  PROJECT_ID=shelfkin-514420  SITE=shelfkin-5da75  REGION=us-central1
+
+# prod
+ENVIRONMENT=prod PROJECT_ID=<prod project ID> SITE=<prod site ID> REGION=us-central1
+```
+
+Do not use the shell variable name `ENV`. Some shells use it for a startup file.
+
+**Cost.** Prod approximately doubles the fixed monthly cost. Most of the fixed cost is the Cloud SQL `db-f1-micro` instance with backups and point-in-time recovery. Each project has its own instance. Cloud Run scales to zero, so it costs almost nothing when nobody uses it. Each environment has its own budget, filtered to its own project. Set `budget_amount` in the var file of each environment ([Init, plan and apply](#init-plan-and-apply)).
+
 ### Infrastructure
 
-The Terraform code in `infra/` defines the production GCP and Firebase project. It contains these resources:
+The Terraform code in `infra/` defines one GCP and Firebase project. You apply it one time for each environment, with the values of that environment. It contains these resources:
 
 - Cloud SQL for PostgreSQL 18
 - Secret Manager
@@ -315,22 +345,32 @@ The Terraform code in `infra/` defines the production GCP and Firebase project. 
 - Firebase (Auth, Hosting, and the web, Android and Apple apps)
 - A billing budget
 
-After the one-time bootstrap below, `terraform apply` on an empty project creates all of these resources again. Apply from a developer computer. Do not apply from CI.
+After the one-time bootstrap below, `terraform apply` on an empty project creates all of these resources. Apply from a developer computer. Do not apply from CI.
+
+The names of the resources (service accounts, secrets, the Cloud Run service and jobs, the scheduler job) are the same in the two projects. Each name is unique only in its project.
 
 Fixed values:
 
-| Item | Value |
-|---|---|
-| Region (all regional resources) | `us-central1` |
-| Firebase Hosting site ID | `shelfkin-5da75` (served at `https://shelfkin-5da75.web.app`). The ID `shelfkin` was already in use |
-| iOS bundle identifier and Android package | `com.marboleda.shelfkin` |
-| Terraform | 1.14.3 (pinned in `infra/versions.tf`) |
+| Item | dev | prod |
+|---|---|---|
+| `environment` | `dev` | `prod` |
+| Project ID (`project_id`) | `shelfkin-514420` | The prod project ID ([owner rollout](#owner-rollout-140)) |
+| Firebase Hosting site ID (`hosting_site_id`) | `shelfkin-5da75` (served at `https://shelfkin-5da75.web.app`). The ID `shelfkin` was already in use | The prod site ID (served at `https://<prod site>.web.app`) |
+| State bucket | `gs://shelfkin-514420-tfstate` | `gs://<prod project ID>-tfstate` |
+| Var file | `infra/dev.tfvars` | `infra/prod.tfvars` |
+| Terraform data directory (`TF_DATA_DIR`) | `infra/.terraform-dev` | `infra/.terraform-prod` |
+| `budget_amount` | 25 | 50 |
+| Region (all regional resources) | `us-central1` | `us-central1` |
+| iOS bundle identifier and Android package | `com.marboleda.shelfkin` | `com.marboleda.shelfkin` |
+| Terraform | 1.14.3 (pinned in `infra/versions.tf`) | 1.14.3 |
 
-If the Hosting site ID is already in use at the first apply, select a different ID. Then update `terraform.tfvars` and this table.
+The two environments use the same app ID, `com.marboleda.shelfkin` (#141).
+
+A Hosting site ID is globally unique. If the site ID is already in use at the first apply, select a different ID. Then update the var file of the environment and this table.
 
 #### Prerequisites
 
-- A Google account with the Owner role on the target project, or with permission to create a project.
+- A Google account with the Owner role on the project of the environment, or with permission to create a project.
 - The Billing Account User role on the billing account (to link it). The Billing Account Costs Manager or Administrator role (to create the budget).
 - The [gcloud CLI](https://cloud.google.com/sdk/docs/install) and [Terraform 1.14.3](https://developer.hashicorp.com/terraform/install).
 - `bash` and `curl` 7.76 or later on `PATH`, and `gcloud` logged in with `gcloud auth login` (application-default credentials alone are not sufficient).
@@ -338,18 +378,18 @@ If the Hosting site ID is already in use at the first apply, select a different 
   - The email-privacy `PATCH` uses `curl --fail-with-body`. Older versions of curl reject this option with an "unknown option" error.
   - Current macOS and Linux have the two tools. To check, use `curl --version`. macOS 11 has 7.64, which is too old.
   - On Windows, install [Git for Windows](https://git-scm.com/download/win) and run `terraform` from Git Bash. This makes sure that `bash` is the Git version and not the WSL version, `C:\Windows\System32\bash.exe`. The WSL version cannot find the Windows `gcloud`.
-- The Admin role on `marboleda/shelfkin`, to add the GitHub Actions variables. You do not need repository secrets.
+- The Admin role on `marboleda/shelfkin`, to create the GitHub environments and their variables. You do not need repository secrets.
 
 #### One-time bootstrap
 
-Terraform does not do these steps, for these reasons:
+Do these steps one time for each environment. The dev project (`shelfkin-514420`) already has them. Terraform does not do these steps, for these reasons:
 
 - The project and its billing link must exist before Terraform can create resources in the project.
 - A person must accept the Firebase terms.
 - Terraform cannot keep its state in a bucket that it did not create yet.
 
 ```sh
-PROJECT_ID=shelfkin-prod            # your project ID
+PROJECT_ID=<prod project ID>        # the project of the environment that you bootstrap
 BILLING_ACCOUNT=XXXXXX-XXXXXX-XXXXXX
 REGION=us-central1
 
@@ -372,15 +412,39 @@ gcloud storage buckets update "gs://$PROJECT_ID-tfstate" --versioning
 
 #### Init, plan and apply
 
+Each environment has its own var file and its own Terraform data directory:
+
+- The var file (`infra/dev.tfvars` or `infra/prod.tfvars`) holds the real values of the environment, including `environment`. The `*.tfvars` rule in `.gitignore` keeps both files out of Git.
+- The data directory (`TF_DATA_DIR=.terraform-dev` or `.terraform-prod`) holds the backend config and the providers. Thus, the dev and prod backends are never initialized in the same directory, and a dev command cannot write to the prod state. `.gitignore` keeps both directories out of Git.
+
+**Do not use `infra/terraform.tfvars`.** Terraform loads `terraform.tfvars` automatically for each plan. If the prod var file does not set a variable, Terraform would use the dev value from `terraform.tfvars` and not show an error. Thus, if you have an `infra/terraform.tfvars` from before #140, do these steps:
+
+1. Rename `infra/terraform.tfvars` to `infra/dev.tfvars`.
+2. Add `environment = "dev"` to `infra/dev.tfvars`.
+3. Make sure that `infra/terraform.tfvars` does not exist.
+
+To make a var file for a new environment, copy the example. Then fill in the real values:
+
 ```sh
 cd infra
-cp terraform.tfvars.example terraform.tfvars   # then fill in real values; it is gitignored
-terraform init -backend-config="bucket=$PROJECT_ID-tfstate"
-terraform plan
-terraform apply
+cp terraform.tfvars.example "$ENVIRONMENT.tfvars"   # dev.tfvars or prod.tfvars
 ```
 
-After an apply, run `terraform plan` again. It must show "No changes". Check this at the first apply after a change to `infra/`.
+Run Terraform from `infra/`. Set `ENVIRONMENT` and `PROJECT_ID` for the same environment (refer to [Environments](#environments)):
+
+```sh
+cd infra
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform init -backend-config="bucket=$PROJECT_ID-tfstate"
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform plan  -var-file="$ENVIRONMENT.tfvars"
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform apply -var-file="$ENVIRONMENT.tfvars"
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform output
+```
+
+Each command in this README that runs Terraform for an environment uses the same `TF_DATA_DIR` and `-var-file`. Before you apply, make sure that the plan names the correct project. The budget name in the plan includes the project ID and the environment.
+
+If you initialized dev before #140, the old data directory is `infra/.terraform`. You can delete it after `.terraform-dev` is initialized. The state is in the bucket, not in the data directory.
+
+After an apply, run `terraform plan` again. It must show "No changes". Check this at the first apply after a change to `infra/`, for each environment.
 
 Terraform creates the Cloud Run service and jobs with a public placeholder image. The deploys (#38) replace this image. Terraform ignores image changes. Thus, an apply never rolls back a deploy.
 
@@ -388,32 +452,36 @@ CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform vali
 
 #### Outputs to GitHub Actions and EAS variables
 
-`terraform output` shows these values. Copy them into the Actions **variables** of the repository (Settings > Secrets and variables > Actions > Variables) and into the EAS environment variables:
+`terraform output` for an environment shows these values. Copy them into the variables of the GitHub environment with the same name (`dev` or `prod`, refer to [GitHub environments](#github-environments)). Do not copy them into repository variables:
 
-| Output | GitHub Actions variable | EAS environment variable |
-|---|---|---|
-| `project_id` | `GCP_PROJECT_ID` (#38) | |
-| `region` | `GCP_REGION` (#38) | |
-| `workload_identity_provider` | `GCP_WIF_PROVIDER` (#38) | |
-| `deployer_service_account` | `GCP_DEPLOYER_SA` (#38) | |
-| `api_url` | `API_URL` (#38), `EXPO_PUBLIC_API_URL` (#39) | `EXPO_PUBLIC_API_URL` (#41) |
-| `hosting_site_id` | `FIREBASE_HOSTING_SITE` (#39) | |
-| `firebase_web_config.apiKey` | `EXPO_PUBLIC_FIREBASE_API_KEY` (#39) | `EXPO_PUBLIC_FIREBASE_API_KEY` (#41) |
-| `firebase_web_config.authDomain` | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` (#39) | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` (#41) |
-| `firebase_web_config.projectId` | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` (#39) | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` (#41) |
-| `firebase_android_app_id` | | `google-services.json` file variable (#41). Download it with `firebase apps:sdkconfig android <id>` |
-| `firebase_apple_app_id` | | The app does not need it. The app signs in with the Firebase JS SDK. iOS push uses APNs with the key that is stored in EAS (refer to [Mobile releases](#mobile-releases)) |
+| Output | Variable in the GitHub environment |
+|---|---|
+| `project_id` | `GCP_PROJECT_ID` (#38) |
+| `region` | `GCP_REGION` (#38) |
+| `workload_identity_provider` | `GCP_WIF_PROVIDER` (#38) |
+| `deployer_service_account` | `GCP_DEPLOYER_SA` (#38) |
+| `api_url` | `API_URL` (#38), `EXPO_PUBLIC_API_URL` (#39) |
+| `hosting_site_id` | `FIREBASE_HOSTING_SITE` (#39) |
+| `firebase_web_config.apiKey` | `EXPO_PUBLIC_FIREBASE_API_KEY` (#39) |
+| `firebase_web_config.authDomain` | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` (#39) |
+| `firebase_web_config.projectId` | `EXPO_PUBLIC_FIREBASE_PROJECT_ID` (#39) |
+
+The EAS environment variables and the mobile app IDs (`firebase_android_app_id`, `firebase_apple_app_id`) are in [Mobile releases](#mobile-releases) (#141).
 
 `artifact_registry_repository` (the prefix of the image path), `cloudsql_connection_name` and `hosting_url` are for reference only. #38 makes the image names from the project and region variables. The Firebase web API key is not a secret. It is in the web bundle.
 
 Notes for the workflows and the app:
 
-- Workload Identity gives tokens only to `marboleda/shelfkin` workflows on `refs/heads/main` that start from `workflow_run` or `workflow_dispatch` (the deploy triggers of #38 and #39). A deploy workflow with a different trigger, for example `push` or `pull_request_target`, cannot authenticate. If you need a different trigger, change the condition in `infra/wif.tf`.
+- Workload Identity gives tokens only to `marboleda/shelfkin` workflows on `refs/heads/main`. Each project also requires the `environment` claim of the token to be its own environment (`attribute.environment` in `infra/wif.tf`):
+  - dev: the job must run in the `dev` GitHub environment, and the run must start from `workflow_run` or `workflow_dispatch` (Deploy API and Deploy web, #38 and #39).
+  - prod: the job must run in the `prod` GitHub environment, and the run must start from `workflow_dispatch` ("Deploy to prod"). A `workflow_run` token cannot get a prod token.
+  - Thus, a job in the `dev` environment cannot get a token from the prod project. A job in `prod` cannot get a token from dev. A job with no environment cannot get a token from either project. A deploy workflow with a different trigger, for example `push` or `pull_request_target`, cannot authenticate. If you need a different trigger, change the condition in `infra/wif.tf`.
 - The `authDomain` output is the Firebase default, `<project_id>.firebaseapp.com`. This domain is **not** in the authorized domains. The authorized domains are exactly `<hosting_site_id>.web.app`, `<hosting_site_id>.firebaseapp.com` and `localhost`.
   - Decision (#39): the web build uses this default `authDomain` without change (`EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` = `firebase_web_config.authDomain`).
   - This is satisfactory because the app uses only email and password (`signInWithEmailAndPassword`, `createUserWithEmailAndPassword`, and `sendPasswordResetEmail` with no `continueUrl`). The app has no popup or redirect sign-in. Thus, the site never loads the auth domain as a page.
   - If you add a popup or redirect provider (Google, Apple), examine this decision again. Use `<hosting_site_id>.firebaseapp.com` as `authDomain`, or add the default domain to `authorized_domains` in `infra/firebase.tf`.
 - Do not click "Get started" under Hosting in the Firebase console. This can create a default site with the name of the project and add its domains to the authorized domains. If a plan shows a change to `authorized_domains`, the apply puts the list back to its correct value.
+- Terraform makes `APP_BASE_URL`, `CORS_ALLOWED_ORIGINS` and the Firebase Auth authorized domains from `hosting_site_id`. Thus, each environment allows only its own Hosting origins, and its invite links use its own site.
 
 #### IAM: Owner and Editor
 
@@ -452,10 +520,10 @@ jsonPayload.status.message:"USER_DISABLED"
 
 For a disabled account, Firebase returns `USER_DISABLED` for all passwords, correct or incorrect. This occurs also when [email enumeration protection](#email-enumeration-protection) is on. Thus, a person who calls the Auth REST API directly can find out that a disabled account exists. Firebase controls this behavior, not Shelfkin. The app UI does not show this information. It shows "Email or password is incorrect" in the two cases.
 
-**Checking it in production.**
+**Checking it in an environment.** This check was done on dev (#86). Do it in the project of the environment that you check.
 
-1. In the Firebase console (Authentication > Users), add a temporary user and disable it.
-2. Sign in with this user on the production web app at `https://shelfkin-5da75.web.app` (refer to [Deploying the web app](#deploying-the-web-app)). The screen shows "Email or password is incorrect".
+1. In the Firebase console (Authentication > Users) of the project, add a temporary user and disable it.
+2. Sign in with this user on the web app of the same environment, `https://$SITE.web.app` (refer to [Deploying the web app](#deploying-the-web-app)). The screen shows "Email or password is incorrect".
 3. Make sure that, in a few minutes, the query above shows the entry with the email of the user.
 4. Delete the temporary user.
 
@@ -480,7 +548,7 @@ Email enumeration protection ("improved email privacy") is on. Thus, the sign-in
 - A password reset is successful for unknown emails.
 - Sign-up still tells you when an email is already in use (`auth/email-already-in-use`). This is accepted.
 
-The Google provider has no argument for this setting. Thus, `terraform_data.email_privacy` in `infra/firebase.tf` sets it with a `PATCH` to the Identity Toolkit admin API. It does this when Terraform first creates it, or when its project changes. Terraform does **not** read the setting back. Thus, Terraform does not find out if a person turns off the protection in the console. Check the setting after the first apply, and each time that you are not sure:
+The Google provider has no argument for this setting. Thus, `terraform_data.email_privacy` in `infra/firebase.tf` sets it with a `PATCH` to the Identity Toolkit admin API. It does this when Terraform first creates it, or when its project changes. Terraform does **not** read the setting back. Thus, Terraform does not find out if a person turns off the protection in the console. Check the setting after the first apply of each environment, and each time that you are not sure. `PROJECT_ID` is the project of the environment that you check:
 
 ```sh
 curl -sS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
@@ -489,20 +557,30 @@ curl -sS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
 # "emailPrivacyConfig": { "enableImprovedEmailPrivacy": true }
 ```
 
-If the result shows `false`, or shows no `emailPrivacyConfig`, run the `PATCH` again with `terraform apply -replace='terraform_data.email_privacy[0]'`.
+If the result shows `false`, or shows no `emailPrivacyConfig`, run the `PATCH` again for that environment, from `infra/`:
 
-The `email_privacy_patch` variable exists only to make sure that the offline `terraform test` never runs the `PATCH`. Keep its default value (`true`) in `terraform.tfvars`.
+```sh
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform apply -var-file="$ENVIRONMENT.tfvars" -replace='terraform_data.email_privacy[0]'
+```
+
+The `email_privacy_patch` variable exists only to make sure that the offline `terraform test` never runs the `PATCH`. Do not set it in `dev.tfvars` or `prod.tfvars`. Keep its default value (`true`).
 
 #### Rotating the database passwords
 
-Terraform generates the passwords of `shelfkin_api` and `shelfkin_migrator`. The passwords are kept only in Secret Manager (`api-database-url`, `migrator-database-url`) and in the Terraform state.
+Terraform generates the passwords of `shelfkin_api` and `shelfkin_migrator`. The passwords are kept only in Secret Manager (`api-database-url`, `migrator-database-url`) and in the Terraform state. Each environment has its own passwords. Rotate them one environment at a time. Run the commands below from `infra/`, with `ENVIRONMENT` and `PROJECT_ID` set for the environment ([Environments](#environments)).
 
-**`shelfkin_api`.** This role has no Cloud SQL user (refer to [Database roles](#database-roles-in-production)). Thus, the apply only replaces the `api-database-url` version. Run Deploy API manually **immediately after** the apply:
+**`shelfkin_api`.** This role has no Cloud SQL user (refer to [Database roles](#database-roles-in-production)). Thus, the apply only replaces the `api-database-url` version. Deploy the API of the same environment **immediately after** the apply:
 
 ```sh
-terraform -chdir=infra apply -replace=random_password.api
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform apply -var-file="$ENVIRONMENT.tfvars" -replace=random_password.api
+
+# dev:
 gh workflow run deploy-api.yml --ref main
+# prod: run "Deploy to prod" for the commit that prod runs now (refer to "Deploying to prod"), then approve it
+gh workflow run deploy-prod.yml --ref main -f sha=<the commit that prod runs>
 ```
+
+The prod run also deploys the web app again, from the same commit. This is satisfactory.
 
 The migrate job of that deploy cannot log in with the new URL (`28P01`). Thus, the job does these steps:
 
@@ -522,38 +600,108 @@ To rotate without an outage, you need two logins that you use alternately. This 
 **Is there a new revision?** Cloud Run creates a revision only when the revision template of the service changes. The deploy changes only the image. The workflow builds the image again on a new runner and deploys it by digest. The build records its creation time in the image config. Thus, the digest (and the template) is usually different from the digest that serves now. Do not rely on this. After the deploy, make sure that the newest revision was created after the rotation:
 
 ```sh
-gcloud run revisions list --service shelfkin-api --region "$REGION" --limit 3   # see the CREATED column
+gcloud run revisions list --service shelfkin-api --project "$PROJECT_ID" --region "$REGION" --limit 3   # see the CREATED column
 ```
 
-If no new revision was created, deploy the same image by its tag, not by its digest. The image string changes, so Cloud Run creates a revision. Terraform ignores the image (refer to `infra/run.tf`), so `terraform plan` still shows "No changes". The next usual deploy uses the digest again:
+If no new revision was created, deploy the same image by its tag, not by its digest. The image string changes, so Cloud Run creates a revision. Terraform ignores the image (refer to `infra/run.tf`), so `terraform plan` still shows "No changes". The next usual deploy uses the digest again. `<sha>` is the full SHA of the commit that the environment runs. For dev, this is usually `$(git rev-parse origin/main)`:
 
 ```sh
-gcloud run deploy shelfkin-api --region "$REGION" --quiet \
-  --image "$REGION-docker.pkg.dev/$PROJECT_ID/shelfkin/api:$(git rev-parse origin/main)"
-gcloud run services update-traffic shelfkin-api --region "$REGION" --to-latest --quiet
+gcloud run deploy shelfkin-api --project "$PROJECT_ID" --region "$REGION" --quiet \
+  --image "$REGION-docker.pkg.dev/$PROJECT_ID/shelfkin/api:<sha>"
+gcloud run services update-traffic shelfkin-api --project "$PROJECT_ID" --region "$REGION" --to-latest --quiet
 ```
 
 **`shelfkin_migrator`** is still a Cloud SQL built-in user. Thus, the rotation procedure for it has not changed:
 
 ```sh
-terraform -chdir=infra apply -replace=random_password.migrator
+TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform apply -var-file="$ENVIRONMENT.tfvars" -replace=random_password.migrator
 ```
 
 This command sets the new password on the Cloud SQL user and replaces the `migrator-database-url` version. `shelfkin-migrate` reads the latest version at each execution. Thus, you do not have to do more steps. Do not run `gcloud sql users set-password` for `shelfkin_migrator`. If you do, the secret will not agree with the password.
 
 #### Destroying
 
-Cloud SQL has deletion protection on. Thus, `terraform destroy` fails until you turn it off. Do these steps:
+Cloud SQL has deletion protection on. Thus, `terraform destroy` fails until you turn it off. Do these steps for one environment only. Make sure that `ENVIRONMENT` and `PROJECT_ID` name the environment that you want to delete:
 
-1. Set `deletion_protection = false` and `settings.deletion_protection_enabled = false` in `infra/database.tf`.
-2. Run `terraform apply`.
-3. Run `terraform destroy`.
+1. Set `deletion_protection = false` and `settings.deletion_protection_enabled = false` in `infra/database.tf`. Do not commit this change.
+2. Run `TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform apply -var-file="$ENVIRONMENT.tfvars"`.
+3. Run `TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform destroy -var-file="$ENVIRONMENT.tfvars"`.
 
 This deletes the database and its backups. After you delete a Workload Identity pool, its ID stays reserved for 30 days. Terraform does not manage the state bucket, the project or its billing link.
 
+### GitHub environments
+
+The deploy workflows read their variables from a GitHub environment, not from repository variables. Each deploy job runs in one GitHub environment, and the Workload Identity provider of each project accepts only its own environment ([Outputs](#outputs-to-github-actions-and-eas-variables)). There are two GitHub environments:
+
+| GitHub environment | Deployment branches | Required reviewers | Used by |
+|---|---|---|---|
+| `dev` | `main` only | None | Deploy API and Deploy web (automatic and manual dev deploys) |
+| `prod` | `main` only | The owner. Keep "Prevent self-review" off, because the owner is the only maintainer and also starts the deploys | Deploy to prod |
+
+To create them in the GitHub UI, do these steps:
+
+1. Go to Settings > Environments > New environment. Type `dev`. Select **Configure environment**.
+2. Under **Deployment branches and tags**, select **Selected branches and tags**. Add the branch rule `main`.
+3. Select **Save protection rules**.
+4. Do steps 1 to 3 again for `prod`. In step 2, also select **Required reviewers** and add the owner. Do not select **Prevent self-review**.
+
+Or create them with `gh api`:
+
+```sh
+REPO=marboleda/shelfkin
+OWNER_ID="$(gh api users/marboleda --jq .id)"
+
+# dev: main only, no reviewers
+gh api --method PUT "repos/$REPO/environments/dev" --input - <<'EOF'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+EOF
+gh api --method POST "repos/$REPO/environments/dev/deployment-branch-policies" -f name=main -f type=branch
+
+# prod: main only, the owner must approve
+gh api --method PUT "repos/$REPO/environments/prod" --input - <<EOF
+{"prevent_self_review": false,
+ "reviewers": [{"type": "User", "id": $OWNER_ID}],
+ "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+EOF
+gh api --method POST "repos/$REPO/environments/prod/deployment-branch-policies" -f name=main -f type=branch
+```
+
+Each GitHub environment has its own copy of these variables, with the same names: `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `API_URL`, `FIREBASE_HOSTING_SITE`, `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` and `EXPO_PUBLIC_FIREBASE_PROJECT_ID`. The values come from `terraform output` of the same environment ([Outputs](#outputs-to-github-actions-and-eas-variables)). None of them is a secret. Do not add repository secrets.
+
+To set the variables of an environment from its Terraform outputs, run these commands from `infra/`, with `ENVIRONMENT` set ([Environments](#environments)):
+
+```sh
+out() { TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform output -raw "$1"; }
+web() { TF_DATA_DIR=".terraform-$ENVIRONMENT" terraform output -json firebase_web_config | jq -r ".$1"; }
+
+gh variable set GCP_PROJECT_ID                   --env "$ENVIRONMENT" --body "$(out project_id)"
+gh variable set GCP_REGION                       --env "$ENVIRONMENT" --body "$(out region)"
+gh variable set GCP_WIF_PROVIDER                 --env "$ENVIRONMENT" --body "$(out workload_identity_provider)"
+gh variable set GCP_DEPLOYER_SA                  --env "$ENVIRONMENT" --body "$(out deployer_service_account)"
+gh variable set API_URL                          --env "$ENVIRONMENT" --body "$(out api_url)"
+gh variable set EXPO_PUBLIC_API_URL              --env "$ENVIRONMENT" --body "$(out api_url)"
+gh variable set FIREBASE_HOSTING_SITE            --env "$ENVIRONMENT" --body "$(out hosting_site_id)"
+gh variable set EXPO_PUBLIC_FIREBASE_API_KEY     --env "$ENVIRONMENT" --body "$(web apiKey)"
+gh variable set EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN --env "$ENVIRONMENT" --body "$(web authDomain)"
+gh variable set EXPO_PUBLIC_FIREBASE_PROJECT_ID  --env "$ENVIRONMENT" --body "$(web projectId)"
+
+gh variable list --env "$ENVIRONMENT"
+```
+
+**Repository variables.** Before #140, the same variables were repository variables, with the dev values. To copy them into the `dev` environment, use this command:
+
+```sh
+for v in GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOYER_SA API_URL FIREBASE_HOSTING_SITE \
+  EXPO_PUBLIC_API_URL EXPO_PUBLIC_FIREBASE_API_KEY EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN EXPO_PUBLIC_FIREBASE_PROJECT_ID; do
+  gh variable set "$v" --env dev --body "$(gh variable get "$v")"
+done
+```
+
+After the `dev` environment has its variables and a dev deploy passed, delete the repository variables (`gh variable delete <name>` for each name above). Then a deploy job that does not name its environment fails at "Check the Actions variables". It cannot deploy to dev by accident.
+
 ### Deploying the web app
 
-`.github/workflows/deploy-web.yml` builds the Expo web app with `npx expo export --platform web`. It then publishes `app/dist` to Firebase Hosting, at `https://shelfkin-5da75.web.app` (and `https://shelfkin-5da75.firebaseapp.com`). The workflow authenticates with Workload Identity Federation as `github-deployer`, the same as [Deploying the API](#deploying-the-api). It uses no Firebase CI token, key or secret. `firebase-tools` is pinned in the workflow (`FIREBASE_TOOLS_VERSION`).
+`.github/workflows/deploy-web.yml` builds the Expo web app with `npx expo export --platform web`. It then publishes `app/dist` to the Firebase Hosting site of the environment. Its own triggers always deploy to dev, at `https://shelfkin-5da75.web.app` (and `https://shelfkin-5da75.firebaseapp.com`). "Deploy to prod" uses the same workflow for prod (refer to [Deploying to prod](#deploying-to-prod)). The workflow authenticates with Workload Identity Federation as `github-deployer`, the same as [Deploying the API](#deploying-the-api). It uses no Firebase CI token, key or secret. `firebase-tools` is pinned in the workflow (`FIREBASE_TOOLS_VERSION`).
 
 The Hosting config is in `firebase.json` and `.firebaserc`:
 
@@ -561,23 +709,23 @@ The Hosting config is in `firebase.json` and `.firebaserc`:
 - Hosting never rewrites `/_expo/**`, `/assets/**` and `/.well-known/**`. Thus, a missing bundle or association file is a real 404, not the HTML of the app.
 - Hosting serves HTML and all other unhashed files with `Cache-Control: no-cache`. Thus, a reload after a deploy gets the new version. Hashed files under `/_expo/` and `/assets/` get `public, max-age=31536000, immutable`.
 - Hosting serves `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` as `application/json` from `app/public/.well-known/` (added in #33). `ignore` in `firebase.json` is intentionally empty. The default value would remove dotfiles (`.well-known`) and `node_modules` paths. Expo puts font and image assets under `assets/node_modules/`.
-- `firebase.json` deploys the Hosting target `web`. `.firebaserc` maps this target to the site `shelfkin-5da75` in project `shelfkin-514420`. If this mapping is different from the `FIREBASE_HOSTING_SITE` variable, the workflow fails.
+- `firebase.json` deploys the Hosting target `web`. `.firebaserc` maps this target to one site in each project: `shelfkin-5da75` in `shelfkin-514420` (dev), and the prod site in the prod project. The [owner rollout](#owner-rollout-140) adds the prod entry when the prod IDs are known. The step "Check the Hosting target" reads the mapping for `GCP_PROJECT_ID`. If the mapping is missing or different from the `FIREBASE_HOSTING_SITE` variable, the workflow fails before it builds.
 
 #### What triggers a web deploy
 
 - **Automatically**, when the `CI` workflow is successful for a push to `main`. The deploy builds the exact commit that CI tested. A failed CI run, a pull request (also from a fork) or a different branch deploys nothing. The same as for the API, if the commit of a run is no longer the tip of `main`, the run deploys nothing and tells you this in its summary. The newer commit deploys when its CI passes.
 - **Manually**: Actions > Deploy web > Run workflow, on `main` (or `gh workflow run deploy-web.yml --ref main`). The run deploys the commit that `main` points to. The workflow refuses other branches.
 
-Only one web deploy runs at a time. It runs independently of the API deploy.
+The two triggers deploy to dev only. The deploy job runs in the `dev` GitHub environment. Only one web deploy for each environment runs at a time (concurrency group `deploy-web-dev` or `deploy-web-prod`). It runs independently of the API deploy.
 
 #### Actions variables
 
-Set these values as repository Actions **variables** (Settings > Secrets and variables > Actions > Variables). The values come from `terraform output` (refer to [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)). None of them is a secret. The Firebase web API key is in the bundle.
+Set these values as variables of the GitHub environment (refer to [GitHub environments](#github-environments)), not as repository variables. The values come from `terraform output` of the same environment (refer to [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)). None of them is a secret. The Firebase web API key is in the bundle.
 
 | Variable | Value |
 |---|---|
 | `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | Shared with the API deploy |
-| `FIREBASE_HOSTING_SITE` | `hosting_site_id` (`shelfkin-5da75`) |
+| `FIREBASE_HOSTING_SITE` | `hosting_site_id` (dev: `shelfkin-5da75`) |
 | `EXPO_PUBLIC_API_URL` | `api_url`, the Cloud Run URL (the same value as `API_URL`) |
 | `EXPO_PUBLIC_FIREBASE_API_KEY` | `firebase_web_config.apiKey` |
 | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` | `firebase_web_config.authDomain` |
@@ -595,28 +743,29 @@ If one of these variables is missing or blank, the run fails before the build. T
    - Each association file must be a 404 (with a warning, until #33 adds it) or 200 JSON.
 
    All other results make the run fail. At that time, the release is already live. If necessary, roll back as given below.
+4. After the smoke checks pass, the workflow sets the commit status `deploy/dev-web` (or `deploy/prod-web`) to `success` on the commit, with a link to the run. A failed deploy sets no status. "Deploy to prod" reads these statuses (refer to [Deploying to prod](#deploying-to-prod)).
 
-The run summary shows the commit SHA, the site and the Hosting release (`sites/<site>/versions/<version>`).
+The run summary shows the environment, the project, the commit SHA, the site and the Hosting release (`sites/<site>/versions/<version>`).
 
 #### Rolling back the web app
 
-Each deploy is a release in the history of the site, with the label `Commit <sha>`. To go back to an earlier release, use one of these procedures:
+Each deploy is a release in the history of the site, with the label `Commit <sha>`. To go back to an earlier release, use one of these procedures. Set `PROJECT_ID` and `SITE` for the environment ([Environments](#environments)). For dev, the site is `shelfkin-5da75` in `shelfkin-514420`:
 
-- Go to Firebase console > Hosting > `shelfkin-5da75` > Release history. Find the last good release. Then select the three-dot menu > **Rollback**. That version becomes live again immediately.
+- Go to Firebase console > the project of the environment > Hosting > the site > Release history. Find the last good release. Then select the three-dot menu > **Rollback**. That version becomes live again immediately.
 - Or, from the command line, copy an earlier version to the live channel (you need Firebase Hosting Admin):
 
   ```sh
-  # <version id> is the last part of sites/shelfkin-5da75/versions/<version id> (run summary or release history)
-  npx firebase-tools@15.34.2 hosting:clone shelfkin-5da75@<version id> shelfkin-5da75:live --project shelfkin-514420
+  # <version id> is the last part of sites/<site>/versions/<version id> (run summary or release history)
+  npx firebase-tools@15.34.2 hosting:clone "$SITE@<version id>" "$SITE:live" --project "$PROJECT_ID"
   ```
 
-- Or revert the change on `main` and let CI deploy it.
+- Or revert the change on `main`. For dev, CI then deploys it. For prod, run "Deploy to prod" for the revert commit after it is on dev.
 
-The next deploy from `main` replaces a rolled-back release. To see the release history, you need Firebase Hosting Viewer (or more) on the project.
+The next deploy to the same environment replaces a rolled-back release. To see the release history, you need Firebase Hosting Viewer (or more) on the project.
 
 #### Production checks after the first web deploy
 
-Do these checks one time and record the results on #39.
+These checks were done one time on **dev** (`shelfkin-5da75` in `shelfkin-514420`), and the results are on #39. The URLs below are the dev URLs. For prod, the [owner rollout](#owner-rollout-140) does the same checks on `https://<prod site>.web.app`.
 
 Account creation, sign-in, password reset and the route guards use only Firebase Auth. Thus, all checks, except the last two groups, operate before the API is deployed. Until the API is deployed, these conditions apply:
 
@@ -628,7 +777,7 @@ The checks:
 - `curl -sI https://shelfkin-5da75.web.app/<path>` for `/`, `/settings`, `/entries/abc` and `/join/ABCDEFGH` gives 200 with `cache-control: no-cache`. A hashed `/_expo/static/js/web/entry-*.js` has `immutable`.
 - The summary of the first run shows the commit SHA and the release `sites/shelfkin-5da75/versions/<id>`. Its smoke checks step passed.
 - When you are signed out, open `/settings` or `/entries/abc` in a new tab. The app goes to `/sign-in?redirect=…` (the HTML of the app, not a Hosting 404). `/nope` shows "Page not found".
-- A new user can sign up and sign in with the production Firebase project.
+- A new user can sign up and sign in with the Firebase project of the environment.
 - When you are signed in, open `/`, `/settings` and `/entries/abc` in a new tab, and reload. Each time, the app shows that screen.
 - Send a real password-reset email from the sign-in screen. Its link goes to the default action handler of Firebase on `<project_id>.firebaseapp.com`. Make sure that the link opens, that you can set the new password, and that sign-in operates with the new password. This is important because the project must have no default Hosting site (refer to [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables)).
 - The release history shows the `Commit <sha>` message, and a rollback (above) operates correctly.
@@ -642,7 +791,7 @@ The checks:
 
 ### Deploying the API
 
-`.github/workflows/deploy-api.yml` builds the API image, runs the migrations on Cloud SQL and deploys `shelfkin-api` to Cloud Run. It authenticates with Workload Identity Federation as `github-deployer`. It uses the Actions variables from [Outputs to GitHub Actions and EAS variables](#outputs-to-github-actions-and-eas-variables) (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `API_URL`). It uses no secrets.
+`.github/workflows/deploy-api.yml` builds the API image, runs the migrations on Cloud SQL and deploys `shelfkin-api` to Cloud Run. Its own triggers always deploy to dev (`shelfkin-514420`). "Deploy to prod" uses the same workflow for prod (refer to [Deploying to prod](#deploying-to-prod)). It authenticates with Workload Identity Federation as `github-deployer`. It uses the variables of the GitHub environment (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `API_URL`, refer to [GitHub environments](#github-environments)). It uses no secrets.
 
 All migrations run as `shelfkin_migrator` through the `shelfkin-migrate` job. Do not run migrations manually as `postgres` or as a different admin user. `shelfkin_migrator` must own all tables and the `SECURITY DEFINER` helpers (#10). These helpers operate correctly only when they run as the owner of `household_members`.
 
@@ -651,11 +800,13 @@ All migrations run as `shelfkin_migrator` through the `shelfkin-migrate` job. Do
 - **Automatically**, when the `CI` workflow is successful for a push to `main`. The deploy uses the exact commit that CI tested. A failed CI run, a pull request (also from a fork) or a different branch deploys nothing.
 - **Manually**: Actions > Deploy API > Run workflow, on `main` (or `gh workflow run deploy-api.yml --ref main`). The run deploys the commit that `main` points to. The workflow refuses other branches.
 
-Only one deploy runs at a time. The workflow never cancels a deploy that runs. Thus, a migration never stops before it is complete. If many commits arrive while a deploy runs, only the newest commit waits.
+The two triggers deploy to dev only. The deploy job runs in the `dev` GitHub environment.
+
+Only one API deploy for each environment runs at a time (concurrency group `deploy-api-dev` or `deploy-api-prod`). A prod deploy never waits for a dev deploy, and a dev deploy never waits for a prod deploy. The workflow never cancels a deploy that runs. Thus, a migration never stops before it is complete. If many commits arrive while a deploy runs, only the newest commit waits.
 
 CI runs can complete in a different sequence. Thus, if the commit of an automatic deploy is no longer the tip of `main`, the deploy does nothing. It builds nothing, does not authenticate to Google and ends without a failure. The run shows a notice and a summary line with the name of the skipped commit. The newer commit deploys when its CI passes.
 
-**If the CI of the newer commit fails**, the older commit also does not deploy. Production stays on the last deployed revision. To deploy, do one of these steps:
+**If the CI of the newer commit fails**, the older commit also does not deploy. Dev stays on the last deployed revision. To deploy, do one of these steps:
 
 - Repair or revert on `main`. Its CI then deploys as usual.
 - Run the workflow manually. Do this only when the latest CI run on `main` is green, because a manual run deploys the tip of `main`, not the older commit.
@@ -672,42 +823,43 @@ CI runs can complete in a different sequence. Thus, if the commit of an automati
 3. The workflow deploys `shelfkin-api` with the new image. Only the image changes. The env vars, secrets, scaling and the startup probe stay as Terraform set them. If the new revision fails its startup probe (`GET /health`), Cloud Run continues to serve the previous revision and the workflow fails. Then the workflow sends traffic to the latest revision. This also cancels an earlier rollback.
 4. The workflow does smoke checks. `GET <API_URL>/health` must return 200 with `{"status":"ok"}`. `GET <API_URL>/me` without a token must return 401 in the `Error` format. If one check fails, the workflow fails. At that time, the new revision already serves. If necessary, roll back as given below.
 5. The workflow sets the `shelfkin-expiry-job` Cloud Run job to the same image. Only the image changes (refer to [Expiry job in production](#expiry-job-in-production)). If the job does not exist yet, because nobody applied `infra/` after #40, the step only gives a warning. The run summary tells you if the workflow updated the job.
+6. The workflow sets the commit status `deploy/dev-api` (or `deploy/prod-api`) to `success` on the commit, with a link to the run. A failed deploy sets no status. "Deploy to prod" reads these statuses (refer to [Deploying to prod](#deploying-to-prod)). The deploy job has `statuses: write` only for this step.
 
 The workflow selects the job and the migrate binary for each execution (`gcloud run jobs execute --args=/usr/local/bin/migrate,up --update-env-vars=API_DB_ROLE=shelfkin_api`). Thus, the job definition stays as Terraform made it, except for its image, which Terraform ignores. `--update-env-vars` adds to the env of the job. Thus, `DATABASE_URL` and `API_DATABASE_URL` stay set. Terraform sets these two variables from the `migrator-database-url` and `api-database-url` secrets.
 
-Terraform sets the same values as the defaults of the job (`args = ["/usr/local/bin/migrate", "up"]` and `API_DB_ROLE=shelfkin_api`, #40). Thus, a bare `gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait` also runs the migrations and the grant step. It does not start the API server. The workflow continues to send its overrides. Thus, deploys operate correctly before and after that apply. The job intentionally has no `command`. If it had a `command`, the workflow would add its `--args` to it, and the deploy would break.
+Terraform sets the same values as the defaults of the job (`args = ["/usr/local/bin/migrate", "up"]` and `API_DB_ROLE=shelfkin_api`, #40). Thus, a bare `gcloud run jobs execute shelfkin-migrate --project "$PROJECT_ID" --region "$REGION" --wait` also runs the migrations and the grant step. It does not start the API server. The workflow continues to send its overrides. Thus, deploys operate correctly before and after that apply. The job intentionally has no `command`. If it had a `command`, the workflow would add its `--args` to it, and the deploy would break.
 
 #### Where to watch it
 
-- The run in GitHub Actions (Actions > Deploy API). Its summary shows the commit SHA, the image digest and the Cloud Run revision.
-- The migration output: Cloud Run > Jobs > `shelfkin-migrate` > Executions. Or use `gcloud run jobs executions list --job shelfkin-migrate --region "$REGION"` and the logs of the execution.
-- The service: Cloud Run > `shelfkin-api` > Revisions and Logs. Or use `gcloud run services describe shelfkin-api --region "$REGION"`.
+- The run in GitHub Actions (Actions > Deploy API for dev, Actions > Deploy to prod for prod). Its summary shows the environment, the project, the commit SHA, the image digest and the Cloud Run revision.
+- The migration output: Cloud Run > Jobs > `shelfkin-migrate` > Executions, in the project of the environment. Or use `gcloud run jobs executions list --job shelfkin-migrate --project "$PROJECT_ID" --region "$REGION"` and the logs of the execution.
+- The service: Cloud Run > `shelfkin-api` > Revisions and Logs. Or use `gcloud run services describe shelfkin-api --project "$PROJECT_ID" --region "$REGION"`.
 
 To see these, you need Viewer, Cloud Run Viewer and Logs Viewer on the project.
 
 #### Rolling back
 
-Send traffic back to the previous revision:
+Send traffic back to the previous revision. Set `PROJECT_ID` for the environment ([Environments](#environments)):
 
 ```sh
-gcloud run revisions list --service shelfkin-api --region "$REGION"   # find the last good one
-gcloud run services update-traffic shelfkin-api --region "$REGION" --to-revisions=<revision>=100
+gcloud run revisions list --service shelfkin-api --project "$PROJECT_ID" --region "$REGION"   # find the last good one
+gcloud run services update-traffic shelfkin-api --project "$PROJECT_ID" --region "$REGION" --to-revisions=<revision>=100
 ```
 
-The next deploy sends traffic to its new revision again.
+The next deploy to the same environment sends traffic to its new revision again.
 
 **Migrations go forward only. Nobody rolls them back**, not a deploy and not a person. When you roll back the API, the newer schema stays. Thus, each migration must keep the previous release in operation. First add (new tables, nullable columns or columns with a default). Remove or rename only in a subsequent release, after nothing uses the old shape.
 
 #### Running the migrate job by hand
 
-Always use the job, so that migrations run as `shelfkin_migrator` (refer to above). Do not run migrations manually as `postgres` or as a different admin user.
+Always use the job, so that migrations run as `shelfkin_migrator` (refer to above). Do not run migrations manually as `postgres` or as a different admin user. Set `PROJECT_ID` for the environment ([Environments](#environments)):
 
 ```sh
 # Run the migrations and the grant step (the job's defaults, the same as a deploy runs)
-gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait
+gcloud run jobs execute shelfkin-migrate --project "$PROJECT_ID" --region "$REGION" --wait
 
 # Show every migration and whether it is applied
-gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait --args=/usr/local/bin/migrate,status
+gcloud run jobs execute shelfkin-migrate --project "$PROJECT_ID" --region "$REGION" --wait --args=/usr/local/bin/migrate,status
 ```
 
 The output is in the logs of the execution.
@@ -753,18 +905,19 @@ Do not make this check less strict to get a deploy through.
 
 #### Moving `shelfkin_api` off the Cloud SQL built-in user
 
-**This procedure applies one time, only to the existing production instance.** A new project needs no admin step. Terraform no longer creates a Cloud SQL user for `shelfkin_api`. Thus, the first deploy creates the role with SQL and passes from start to end.
+**This procedure applies one time, only to dev (`shelfkin-514420`), and it is done (#92).** A new project, for example prod, needs no admin step. The commands below are for dev: set `ENVIRONMENT=dev` and `PROJECT_ID=shelfkin-514420`. Terraform no longer creates a Cloud SQL user for `shelfkin_api`. Thus, the first deploy creates the role with SQL and passes from start to end.
 
 History: Terraform created the production `shelfkin_api` as a Cloud SQL built-in user. Cloud SQL made this user a member of `cloudsqlsuperuser` as `cloudsqladmin`. Not even `postgres` could revoke that membership. Thus, the grant step failed closed (#38). A role that the migrate job creates replaces this user (#92). Nothing in production used `shelfkin_api` yet. Thus, a short time with no `shelfkin_api` login during these steps is accepted. If the expiry job (#40) is already deployed, pause its scheduler until step 5 passes.
 
 To connect as `postgres` (for step 3 and the production checks below):
 
 ```sh
-# Set a password for the built-in postgres user (only needed once)
-gcloud sql users set-password postgres --instance shelfkin --prompt-for-password
+# Set a password for the built-in postgres user (only needed once for each environment)
+gcloud sql users set-password postgres --instance shelfkin --project "$PROJECT_ID" --prompt-for-password
 
-# Connect through the Cloud SQL Auth Proxy (the instance accepts no direct connections)
-cloud-sql-proxy "$(terraform -chdir=infra output -raw cloudsql_connection_name)" --port 5433 &
+# Connect through the Cloud SQL Auth Proxy (the instance accepts no direct connections).
+# The connection name is <project>:<region>:shelfkin (output cloudsql_connection_name).
+cloud-sql-proxy "$PROJECT_ID:$REGION:shelfkin" --port 5433 &
 psql "host=127.0.0.1 port=5433 user=postgres dbname=shelfkin"
 ```
 
@@ -775,8 +928,9 @@ Do these steps in this sequence:
 
    ```sh
    git checkout main && git pull
-   terraform -chdir=infra plan
-   terraform -chdir=infra apply
+   cd infra
+   TF_DATA_DIR=.terraform-dev terraform plan  -var-file=dev.tfvars
+   TF_DATA_DIR=.terraform-dev terraform apply -var-file=dev.tfvars
    ```
 
    The plan must show exactly three changes:
@@ -784,29 +938,29 @@ Do these steps in this sequence:
    - The new `API_DATABASE_URL` env var on `google_cloud_run_v2_job.migrate`.
    - The new `google_secret_manager_secret_iam_member.migrate_runtime_api_url`.
 
-   The plan must show no change to `google_secret_manager_secret_version.api_database_url`. The password and the secret stay the same. After the apply, `terraform -chdir=infra plan` shows "No changes". You must do this step **before** step 3. If you delete the user while it is still in the Terraform state, the next apply creates it again as a built-in user.
+   The plan must show no change to `google_secret_manager_secret_version.api_database_url`. The password and the secret stay the same. After the apply, the dev `terraform plan` shows "No changes". You must do this step **before** step 3. If you delete the user while it is still in the Terraform state, the next apply creates it again as a built-in user.
 3. **Delete the built-in user.** As `postgres`, run the `pg_shdepend` query from [Production checks](#production-checks-after-the-first-deploy) for `shelfkin_api`. The query must return no rows. (Memberships do not prevent the delete. `DROP ROLE` removes them.) Then run:
 
    ```sh
-   gcloud sql users delete shelfkin_api --instance=shelfkin --project="$PROJECT_ID"
+   gcloud sql users delete shelfkin_api --instance=shelfkin --project="$PROJECT_ID"   # dev only
    ```
 
    If Cloud SQL refuses the delete because objects depend on the role, revoke or reassign the items that the query lists. Connect as the grantor of each item to do this. To give back an owned object, use `ALTER ... OWNER TO shelfkin_migrator`. Then try again.
 4. **Deploy manually:** `gh workflow run deploy-api.yml --ref main`. The log of the migrate job must show `Created login role shelfkin_api`, `Granted shelfkin_app to shelfkin_api (INHERIT FALSE, SET TRUE)` and `Checked: shelfkin_api can log in`. The API then deploys, and the smoke checks pass.
 5. **Deploy manually again.** The log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`. The run passes.
 
-Then do all checks in [Production checks](#production-checks-after-the-first-deploy) and record the results on #38. The membership check passes because the new role never had `cloudsqlsuperuser`. The check itself did not change.
+Then do all checks in [Production checks](#production-checks-after-the-first-deploy) on dev and record the results on #38. The membership check passes because the new role never had `cloudsqlsuperuser`. The check itself did not change.
 
 The migrate job can fail at `ALTER ROLE` with an error that names this section. This tells you that `shelfkin_migrator` did not create the role that the job found, and that the password in `api-database-url` does not log in. Usually, the cause is that the built-in user still exists. Do step 3, then deploy again. A grant-step failure that names a `cloudsqlsuperuser` membership has the same cause. Do not make the check less strict. Do not create or change tables as `postgres`.
 
 #### Production checks after the first deploy
 
-Do these checks one time. Connect as `postgres` through the Cloud SQL Auth Proxy (refer to the section above). Record the results on the deploy issue.
+Do these checks one time for each environment. They were done on **dev** (#38, #92). For prod, the [owner rollout](#owner-rollout-140) does them. Connect as `postgres` to the instance of the environment through the Cloud SQL Auth Proxy (refer to the section above). Record the results, and the environment, on the deploy issue.
 
 Make sure that all migrations are applied. The logs of the execution must show no `Pending` rows:
 
 ```sh
-gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait --args=/usr/local/bin/migrate,status
+gcloud run jobs execute shelfkin-migrate --project "$PROJECT_ID" --region "$REGION" --wait --args=/usr/local/bin/migrate,status
 ```
 
 ```sql
@@ -888,7 +1042,107 @@ The allowed origins of the API are the two Firebase Hosting origins of the web a
 CORS_ALLOWED_ORIGINS=https://<hosting_site_id>.web.app,https://<hosting_site_id>.firebaseapp.com
 ```
 
-For the site ID in [Infrastructure](#infrastructure), this value is `https://shelfkin-5da75.web.app,https://shelfkin-5da75.firebaseapp.com`. Terraform sets this value on the `shelfkin-api` Cloud Run service (`infra/run.tf`). If you add a custom domain later, add it here.
+For dev, this value is `https://shelfkin-5da75.web.app,https://shelfkin-5da75.firebaseapp.com`. For prod, it is the two origins of the prod site. Terraform sets this value on the `shelfkin-api` Cloud Run service of each project (`infra/run.tf`). Thus, the dev API rejects a browser request from the prod site, and the prod API rejects a request from the dev site. If you add a custom domain later, add it here.
+
+To check, send a preflight request to the API of one environment with the origin of the other environment. The response must have no `access-control-allow-origin` header:
+
+```sh
+# The dev API with the prod origin (and the other way round, with the prod API URL and https://shelfkin-5da75.web.app)
+curl -sS -o /dev/null -D - -X OPTIONS "<dev api_url>/me" \
+  -H 'Origin: https://<prod site>.web.app' -H 'Access-Control-Request-Method: GET' | grep -i '^access-control-allow-origin' || echo "rejected"
+```
+
+### Deploying to prod
+
+`.github/workflows/deploy-prod.yml` ("Deploy to prod") deploys one commit to prod. The commit must already be deployed to dev. The workflow builds the API image and the web app again from that commit, in the prod project, with the variables of the `prod` GitHub environment. It copies no image from dev, so the two projects share no IAM. It calls `deploy-api.yml` and `deploy-web.yml` with `workflow_call`. Thus, prod builds, migrates, deploys and does smoke checks in the same way as dev (refer to [What a deploy does](#what-a-deploy-does) and [What a web deploy does](#what-a-web-deploy-does)). The API and the web app deploy in parallel.
+
+The workflow files come from the tip of `main` at the time of the run. The API and app code come from the selected commit.
+
+#### Starting a prod deploy
+
+- **In the GitHub UI**: go to Actions > Deploy to prod > Run workflow. Select the branch `main`. Optionally, type the commit SHA. Then select **Run workflow**.
+- **From the command line**:
+
+  ```sh
+  # A specific commit (a full SHA, or a short SHA that is unique)
+  gh workflow run deploy-prod.yml --ref main -f sha=<sha>
+
+  # The newest commit on main that is deployed to dev
+  gh workflow run deploy-prod.yml --ref main
+  ```
+
+If the `sha` input is empty, the workflow selects the newest commit on `main` that has the two commit statuses `deploy/dev-api` and `deploy/dev-web` set to `success`.
+
+#### What a prod deploy refuses
+
+The `check` job runs first. It has no Google credentials and no GitHub environment. Thus, it refuses a run before GitHub asks for approval and before anything changes in Google. The job fails with an error that names the commit and the reason, in these conditions:
+
+- The run started from a branch other than `main`.
+- The `sha` is not a full or unique short SHA of a commit on `main`.
+- The commit does not have the two statuses `deploy/dev-api` and `deploy/dev-web` set to `success` ("not deployed to dev yet").
+- The commit is older than (an ancestor of) the commit that was last deployed to prod. The error refers to [Rolling back prod](#rolling-back-prod). You can deploy the same commit again, for example after a failed run.
+
+To find the last prod commit, the job reads the commits on `main` that are newer than the selected commit. If one of them has `deploy/prod-api` or `deploy/prod-web` set to `success`, the job refuses.
+
+This check counts only successful prod deploys. A failed prod run of a newer commit sets no status, also if its migrations ran before the failure. Thus, after such a failure, you can still deploy an older commit to prod. This is safe only because each migration must keep the previous release in operation (refer to the forward-only migrations in [Rolling back](#rolling-back)).
+
+#### Approving a prod deploy
+
+When the `check` job passes, the `api` and `web` jobs start. Each of them first runs its own `check` job. Then its deploy job runs in the `prod` GitHub environment, and GitHub waits for a required reviewer (the owner) before the deploy job starts. The two deploy jobs can start to wait at different times. Do these steps to approve:
+
+1. Open the run (Actions > Deploy to prod > the run). The run shows "Review deployments".
+2. In the review dialog, select the `prod` environment.
+3. Select **Approve and deploy**.
+4. If the run shows a second "Review deployments" request for the other job, do steps 2 and 3 again for that request.
+
+A review can approve the API and the web app together, but only if the two jobs wait at that time. Make sure that the two deploy jobs start before you leave the run.
+
+If you reject the approval, the job does not start, and nothing is deployed. A job that waits for approval fails after 30 days (the GitHub limit). Then nothing is deployed. Each called workflow also checks that only `deploy-prod.yml` on `main` can deploy to prod.
+
+Only one "Deploy to prod" run operates at a time (concurrency group `deploy-prod`). The deploy jobs use the groups `deploy-api-prod` and `deploy-web-prod`. Thus, a prod deploy never waits for a dev deploy and never cancels it. GitHub never cancels a deploy that runs.
+
+#### Commit statuses
+
+Each successful deploy sets a status on the deployed commit. Each status links to its run. The commit page on GitHub shows them.
+
+| Status | Set when |
+|---|---|
+| `deploy/dev-api` | The API deployed to dev, and its smoke checks passed |
+| `deploy/dev-web` | The web app deployed to dev, and its smoke checks passed |
+| `deploy/prod-api` | The API deployed to prod, and its smoke checks passed |
+| `deploy/prod-web` | The web app deployed to prod, and its smoke checks passed |
+
+A failed deploy sets no status. To see the statuses of a commit, use this command:
+
+```sh
+gh api repos/marboleda/shelfkin/commits/<sha>/status --jq '.statuses[] | [.context, .state, .target_url] | @tsv'
+```
+
+The summary of each prod deploy job shows the commit, the prod project, the image digest, the Cloud Run revision, the Hosting site and the Hosting release, the same as the dev summaries.
+
+#### Rolling back prod
+
+"Deploy to prod" refuses a commit that is older than the commit in prod. To roll back prod, use the Cloud Run and Hosting rollbacks with the prod project and site:
+
+```sh
+PROJECT_ID=<prod project ID> SITE=<prod site ID> REGION=us-central1
+
+# The API: send traffic back to the last good revision
+gcloud run revisions list --service shelfkin-api --project "$PROJECT_ID" --region "$REGION"
+gcloud run services update-traffic shelfkin-api --project "$PROJECT_ID" --region "$REGION" --to-revisions=<revision>=100
+
+# The web app: copy the last good release to the live channel (or use Release history in the Firebase console)
+npx firebase-tools@15.34.2 hosting:clone "$SITE@<version id>" "$SITE:live" --project "$PROJECT_ID"
+```
+
+The expiry job keeps the newer image. If the problem is in the expiry job, set it to the image of the good revision:
+
+```sh
+IMAGE="$(gcloud run revisions describe <revision> --project "$PROJECT_ID" --region "$REGION" --format='value(spec.containers[0].image)')"
+gcloud run jobs update shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE" --quiet
+```
+
+Migrations are not rolled back (refer to [Rolling back](#rolling-back)). To deploy a fix, merge it to `main`. The merge deploys to dev. Then run "Deploy to prod" for the new commit. The next prod deploy sends traffic to its new revision and releases its web app.
 
 ### Mobile releases
 
@@ -1063,23 +1317,23 @@ The [expiry notification job](#expiry-notification-job) runs as the Cloud Run jo
 
 #### Running it by hand
 
-To run the job with overrides (`--args`), you need Cloud Run Developer or Owner on the project. Run these commands from a computer with `gcloud` logged in, with `REGION=us-central1`:
+Each environment has its own expiry job, schedule and alerts. To run the job with overrides (`--args`), you need Cloud Run Developer or Owner on the project. Run these commands from a computer with `gcloud` logged in. Set `PROJECT_ID` and `REGION=us-central1` for the environment ([Environments](#environments)):
 
 ```sh
 # A normal run, as the schedule does it
-gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait
+gcloud run jobs execute shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --wait
 
 # A dry run: logs each push that would be sent and what would be deleted; sends and writes nothing
-gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--dry-run
+gcloud run jobs execute shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --wait --args=--dry-run
 
 # Replay a missed hour: run as of the start of that hour (UTC)
-gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--now=2026-11-15T13:00:00Z
+gcloud run jobs execute shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --wait --args=--now=2026-11-15T13:00:00Z
 
 # Both: see what a replay would send first
-gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--dry-run,--now=2026-11-15T13:00:00Z
+gcloud run jobs execute shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --wait --args=--dry-run,--now=2026-11-15T13:00:00Z
 ```
 
-`--args` replaces the (empty) arguments of the job for that execution only. Thus, the job still runs `/usr/local/bin/expiry-job`. The output is in the logs of the execution (Cloud Run > Jobs > `shelfkin-expiry-job` > Executions, or `gcloud run jobs executions list --job shelfkin-expiry-job --region "$REGION"`).
+`--args` replaces the (empty) arguments of the job for that execution only. Thus, the job still runs `/usr/local/bin/expiry-job`. The output is in the logs of the execution (Cloud Run > Jobs > `shelfkin-expiry-job` > Executions, or `gcloud run jobs executions list --job shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION"`).
 
 #### Missed and repeated runs
 
@@ -1089,25 +1343,25 @@ gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--d
 #### Pausing and resuming the schedule
 
 ```sh
-gcloud scheduler jobs pause  shelfkin-expiry-job --location "$REGION"
-gcloud scheduler jobs resume shelfkin-expiry-job --location "$REGION"
-gcloud scheduler jobs describe shelfkin-expiry-job --location "$REGION"   # state, lastAttemptTime, status
+gcloud scheduler jobs pause  shelfkin-expiry-job --project "$PROJECT_ID" --location "$REGION"
+gcloud scheduler jobs resume shelfkin-expiry-job --project "$PROJECT_ID" --location "$REGION"
+gcloud scheduler jobs describe shelfkin-expiry-job --project "$PROJECT_ID" --location "$REGION"   # state, lastAttemptTime, status
 ```
 
 If `scheduler_region` is set, use its value as the location. Terraform ignores the paused state. Thus, an apply does not resume a paused schedule. While the schedule is paused, the "no successful run for 3 hours" alert fires after 3 hours. This is expected. After you resume, replay the hours that you skipped with `--now`, if necessary.
 
 #### Alerts
 
-Cloud Monitoring sends alerts by email to the address in the `alert_email` Terraform variable (a Cloud Monitoring email notification channel). There are two alert policies, in Monitoring > Alerting:
+Cloud Monitoring sends alerts by email to the address in the `alert_email` Terraform variable (a Cloud Monitoring email notification channel, `Shelfkin <environment> alerts (<alert_email>)`). Each project has two alert policies, in Monitoring > Alerting. The name of each policy includes the environment, so the email tells you which environment it is about. The table shows the dev names. In prod, `(dev)` is `(prod)`:
 
 | Policy | Fires when |
 |---|---|
-| `shelfkin-expiry-job: execution failed` | An execution failed after its retry (`run.googleapis.com/job/completed_execution_count` with `result = failed`). A task that fails one time and is then successful on the retry does not cause an alert. The email usually arrives in about 10 minutes |
-| `shelfkin-expiry-job: no successful run for 3 hours` | No execution was successful for 3 hours (no `result = succeeded` data). This alert finds a paused, deleted or broken schedule, a job that cannot start, and repeated failures. Cloud Monitoring examines a metric-absence condition only after the metric has data. Thus, this alert starts to monitor after the first successful execution |
+| `shelfkin-expiry-job (dev): execution failed` | An execution failed after its retry (`run.googleapis.com/job/completed_execution_count` with `result = failed`). A task that fails one time and is then successful on the retry does not cause an alert. The email usually arrives in about 10 minutes |
+| `shelfkin-expiry-job (dev): no successful run for 3 hours` | No execution was successful for 3 hours (no `result = succeeded` data). This alert finds a paused, deleted or broken schedule, a job that cannot start, and repeated failures. Cloud Monitoring examines a metric-absence condition only after the metric has data. Thus, this alert starts to monitor after the first successful execution |
 
 The job exits with code 1 when one or more users failed. Thus, a partial failure (for example, Expo rejects the pushes of one user after its retries) makes the execution fail and also causes an alert. Each email has a link to the policy. The documentation of the policy refers to this section.
 
-To change the address, set `alert_email` in `infra/terraform.tfvars` and apply.
+To change the address, set `alert_email` in the var file of the environment (`infra/dev.tfvars` or `infra/prod.tfvars`) and apply that environment ([Init, plan and apply](#init-plan-and-apply)).
 
 #### Finding each run's summary
 
@@ -1123,7 +1377,7 @@ To see only runs with failures, add `jsonPayload.failures>0`. To do the same fro
 
 ```sh
 gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="shelfkin-expiry-job" AND jsonPayload.msg="expiry job finished"' \
-  --freshness=1d --format='table(timestamp, jsonPayload.now, jsonPayload.users_processed, jsonPayload.pushes_sent, jsonPayload.failures)'
+  --project "$PROJECT_ID" --freshness=1d --format='table(timestamp, jsonPayload.now, jsonPayload.users_processed, jsonPayload.pushes_sent, jsonPayload.failures)'
 ```
 
 To see the logs, you need Logs Viewer on the project.
@@ -1131,6 +1385,8 @@ To see the logs, you need Logs Viewer on the project.
 #### Setting `EXPO_ACCESS_TOKEN`
 
 The job needs an Expo access token only if [enhanced push security](https://docs.expo.dev/push-notifications/sending-notifications/#additional-security) is on for the Expo project (#41). If it is not on, keep the secret empty and keep `expo_access_token_enabled` off. The job then sends no token.
+
+Each project has its own `expo-access-token` secret, and each var file has its own `expo_access_token_enabled` flag. The dev and prod apps use the same Expo project. Thus, if enhanced push security is on, the two projects need a token. Use one token for each project, if possible. Then you can revoke one token and not stop the pushes of the other environment. Do the steps below one time for each environment, with `ENVIRONMENT` and `PROJECT_ID` set ([Environments](#environments)).
 
 Terraform creates the Secret Manager secret `expo-access-token`, but it never creates a value. Thus, the token is never in the code or in the Terraform state. The job cannot get a secret that has no version. (The execution would not start.) Thus, the job reads the secret only after the `expo_access_token_enabled` variable is `true`. To turn it on, do these steps:
 
@@ -1143,29 +1399,30 @@ Terraform creates the Secret Manager secret `expo-access-token`, but it never cr
    unset EXPO_TOKEN
    ```
 
-3. Set `expo_access_token_enabled = true` in `infra/terraform.tfvars` and apply. The plan must show only one change: the `EXPO_ACCESS_TOKEN` env var added to `google_cloud_run_v2_job.expiry`.
+3. Set `expo_access_token_enabled = true` in the var file of the environment (`infra/$ENVIRONMENT.tfvars`) and apply that environment. The plan must show only one change: the `EXPO_ACCESS_TOKEN` env var added to `google_cloud_run_v2_job.expiry`.
 4. Do a dry run and then a normal run manually (above). Make sure that they are successful.
 
 The job reads the `latest` version when each execution starts. To rotate the token, do these steps:
 
 1. Add a new version (step 2).
 2. Check the next run.
-3. Disable the old version with `gcloud secrets versions disable <n> --secret expo-access-token`.
+3. Disable the old version with `gcloud secrets versions disable <n> --secret expo-access-token --project "$PROJECT_ID"`.
 
 You do not need to deploy again.
 
 #### Owner rollout (#40)
 
-The project owner does these steps one time after this change is merged. You need the same account as in [Infrastructure](#infrastructure). (Owner includes Cloud Run Admin, Cloud Scheduler Admin, Monitoring Admin, Secret Manager Admin and IAM admin.) You also need the inbox for `alert_email`. Record the results on #40.
+The project owner did these steps one time on **dev** (`shelfkin-514420`), after #40 was merged. The commands are for dev (`ENVIRONMENT=dev`, `PROJECT_ID=shelfkin-514420`). Prod does not need these steps: its first apply creates the expiry job, and the [owner rollout (#140)](#owner-rollout-140) checks it. You need the same account as in [Infrastructure](#infrastructure). (Owner includes Cloud Run Admin, Cloud Scheduler Admin, Monitoring Admin, Secret Manager Admin and IAM admin.) You also need the inbox for `alert_email`. Record the results on #40.
 
 1. **Merge.** The automatic deploy runs as before. Its "Update the expiry job" step gives a warning that `shelfkin-expiry-job` does not exist yet, and skips. The migrate job still gets its overrides. Thus, the deploy passes.
-2. **Set `alert_email`** in `infra/terraform.tfvars`.
+2. **Set `alert_email`** in `infra/dev.tfvars` (before #140, `infra/terraform.tfvars`).
 3. **Apply from `main`** immediately after the start of an hour. Then you can complete step 4 before the first scheduled run:
 
    ```sh
    git checkout main && git pull
-   terraform -chdir=infra plan
-   terraform -chdir=infra apply
+   cd infra
+   TF_DATA_DIR=.terraform-dev terraform plan  -var-file=dev.tfvars
+   TF_DATA_DIR=.terraform-dev terraform apply -var-file=dev.tfvars
    ```
 
    The plan must show **15 to add, 1 to change, 0 to destroy**:
@@ -1177,22 +1434,99 @@ The project owner does these steps one time after this change is merged. You nee
    - An in-place update of `google_cloud_run_v2_job.migrate` that adds only `args` and the `API_DB_ROLE` env var.
 
    Until step 4, the job has the placeholder image. Thus, a scheduled run would fail and send an alert email.
-4. **Deploy manually:** `gh workflow run deploy-api.yml --ref main`. The run summary must show `shelfkin-expiry-job image updated: yes`. Then `terraform -chdir=infra plan` must show "No changes".
-5. **Bare migrate run:** `gcloud run jobs execute shelfkin-migrate --region "$REGION" --wait` is successful. Its log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`.
+4. **Deploy manually:** `gh workflow run deploy-api.yml --ref main`. The run summary must show `shelfkin-expiry-job image updated: yes`. Then the dev `terraform plan` must show "No changes".
+5. **Bare migrate run:** `gcloud run jobs execute shelfkin-migrate --project "$PROJECT_ID" --region "$REGION" --wait` is successful. Its log shows `shelfkin_api can log in; password unchanged` and `shelfkin_api already has shelfkin_app (INHERIT FALSE, SET TRUE)`.
 6. **Expo token:** find out if enhanced push security is on for the Expo project. If it is on, obey [Setting `EXPO_ACCESS_TOKEN`](#setting-expo_access_token). If it is not on, keep it off. If it is **already on**, do this immediately after step 4, before the first scheduled hour. Until the token is set, Expo rejects the pushes of each run, and the run fails.
-7. **Manual runs:** `gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait` is successful. Its `expiry job finished` line has `failures` 0. With `--args=--dry-run`, the log shows `dry run: would send expiry push` lines (if a user is at 9am) and `dry_run: true`. The device of the test user receives nothing. To make sure that a user is at 9am, use `--args=--dry-run,--now=<an hour when a test user is at 9am>`.
-8. **Alert test (one time):** run `gcloud run jobs execute shelfkin-expiry-job --region "$REGION" --wait --args=--now=bad`. The command fails (the two attempts exit with code 2, as expected). An email from `shelfkin-expiry-job: execution failed` arrives at `alert_email` in about 10 minutes. Write the time sent and the time received on #40. The incident closes automatically after one hour.
+7. **Manual runs:** `gcloud run jobs execute shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --wait` is successful. Its `expiry job finished` line has `failures` 0. With `--args=--dry-run`, the log shows `dry run: would send expiry push` lines (if a user is at 9am) and `dry_run: true`. The device of the test user receives nothing. To make sure that a user is at 9am, use `--args=--dry-run,--now=<an hour when a test user is at 9am>`.
+8. **Alert test (one time):** run `gcloud run jobs execute shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION" --wait --args=--now=bad`. The command fails (the two attempts exit with code 2, as expected). An email from `shelfkin-expiry-job (dev): execution failed` (before #140, `shelfkin-expiry-job: execution failed`) arrives at `alert_email` in about 10 minutes. Write the time sent and the time received on #40. The incident closes automatically after one hour.
 9. **After a few hours:**
-   - `gcloud run jobs executions list --job shelfkin-expiry-job --region "$REGION"` shows one execution each hour at minute 0 (and your manual executions).
-   - `gcloud scheduler jobs describe shelfkin-expiry-job --location "$REGION"` shows `state: ENABLED` and a recent `lastAttemptTime` with no error `status`.
+   - `gcloud run jobs executions list --job shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION"` shows one execution each hour at minute 0 (and your manual executions).
+   - `gcloud scheduler jobs describe shelfkin-expiry-job --project "$PROJECT_ID" --location "$REGION"` shows `state: ENABLED` and a recent `lastAttemptTime` with no error `status`.
    - The Cloud Scheduler console shows that the last run was successful.
    - Check the label that the 3-hour alert uses. In Monitoring > Metrics Explorer, select `run.googleapis.com/job/completed_execution_count` on resource `cloud_run_job`. Filter `job_name = shelfkin-expiry-job` and group by `result`. There must be a `result="succeeded"` series (and `failed` from step 8). The Cloud Run documentation does not list the values of the label. If successes have a different label, the absence alert never fires. In that case, correct the `succeeded` value (and, if necessary, the `failed` value) in the alert filters in `infra/expiry.tf` and apply.
 10. **Logs query:** save the [summary query](#finding-each-runs-summary) in Logs Explorer. Make sure that it lists one line for each run.
 
 The attempts of the scheduler can fail with `PERMISSION_DENIED`. If this occurs, do these checks:
 
-- Make sure that `scheduler-invoker` is Cloud Run Invoker on the job (`gcloud run jobs get-iam-policy shelfkin-expiry-job --region "$REGION"`).
+- Make sure that `scheduler-invoker` is Cloud Run Invoker on the job (`gcloud run jobs get-iam-policy shelfkin-expiry-job --project "$PROJECT_ID" --region "$REGION"`).
 - Make sure that the Cloud Scheduler service agent (`service-<project number>@gcp-sa-cloudscheduler.iam.gserviceaccount.com`) has the Cloud Scheduler Service Agent role on the project. Google gives this role when the API is enabled.
+
+### Owner rollout (#140)
+
+The project owner does these steps one time, after the #140 pull request is approved. They make the prod environment and move dev to the GitHub `dev` environment. You need the accounts and roles in [Prerequisites](#prerequisites). Record the results on #140.
+
+1. **Select the prod IDs.** Select the prod project ID and the prod Hosting site ID. The two IDs are globally unique. To make sure that the site ID is free, open `https://<site ID>.web.app`. It must show "Site Not Found". Post the two IDs on #140.
+2. **Bootstrap prod.** Create the project, link billing, create the state bucket `<prod project ID>-tfstate` and accept the Firebase terms ([One-time bootstrap](#one-time-bootstrap)).
+3. **Make the var files.** In `infra/`, do these steps:
+   1. Rename `terraform.tfvars` to `dev.tfvars`. Add `environment = "dev"`. Keep `budget_amount = 25`.
+   2. Copy `terraform.tfvars.example` to `prod.tfvars`. Set `environment = "prod"`, the prod `project_id` and `hosting_site_id`, `budget_amount = 50`, `billing_account`, `alert_email`, `region` and `github_repository`.
+   3. Make sure that `infra/terraform.tfvars` does not exist ([Init, plan and apply](#init-plan-and-apply)).
+4. **Create the GitHub environments** `dev` and `prod` ([GitHub environments](#github-environments)). Copy the current repository variables into `dev`. Fill `prod` after step 6.
+5. **Merge the pull request before you apply dev.** The new workflows send the `environment` claim. The old Workload Identity condition of dev does not check this claim. Thus, dev deploys continue to operate between the merge and the apply. Make sure that the automatic dev deploy of the merge passes. Make sure that it sets `deploy/dev-api` and `deploy/dev-web` on the merge commit ([Commit statuses](#commit-statuses)).
+6. **Apply dev, then prod.** From `infra/`:
+
+   ```sh
+   # dev: initialize the new data directory against the existing state
+   TF_DATA_DIR=.terraform-dev terraform init -backend-config="bucket=shelfkin-514420-tfstate"
+   TF_DATA_DIR=.terraform-dev terraform plan  -var-file=dev.tfvars
+   TF_DATA_DIR=.terraform-dev terraform apply -var-file=dev.tfvars
+   ```
+
+   The dev plan must show **0 to add, 5 to change, 0 to destroy**. All changes are in-place updates:
+   - `google_iam_workload_identity_pool_provider.github`: the `attribute_condition` (adds `assertion.environment == 'dev'`) and the `attribute_mapping` (adds `attribute.environment`).
+   - `google_billing_budget.project`: the `display_name` becomes `shelfkin-514420 monthly (dev)`.
+   - `google_monitoring_notification_channel.alert_email`: the `display_name` becomes `Shelfkin dev alerts (<alert_email>)`.
+   - `google_monitoring_alert_policy.expiry_job_failed` and `google_monitoring_alert_policy.expiry_job_not_succeeding`: the `display_name` gets `(dev)`.
+
+   If the plan replaces or destroys a resource, stop and do not apply. Then initialize and apply prod:
+
+   ```sh
+   TF_DATA_DIR=.terraform-prod terraform init -backend-config="bucket=<prod project ID>-tfstate"
+   TF_DATA_DIR=.terraform-prod terraform plan  -var-file=prod.tfvars
+   TF_DATA_DIR=.terraform-prod terraform apply -var-file=prod.tfvars
+   ```
+
+   After the two applies, `terraform plan` shows "No changes" for each environment. Then fill the `prod` GitHub environment from the prod outputs ([GitHub environments](#github-environments)).
+7. **Add the prod Hosting target.** If `.firebaserc` has no prod entry, add it in a small pull request: `"<prod project ID>": { "hosting": { "web": ["<prod site ID>"] } }` under `targets`. Merge it. The merge deploys to dev, and that deploy must pass.
+8. **Delete the repository variables** ([GitHub environments](#github-environments)). Then run a manual dev deploy, `gh workflow run deploy-api.yml --ref main`, and make sure that it passes.
+9. **Do a negative Workload Identity check.** Push a temporary workflow to `main` that runs on `workflow_dispatch`. Its job uses the `dev` GitHub environment, but the prod `GCP_WIF_PROVIDER` and `GCP_DEPLOYER_SA` values (type them in the workflow file). The job must have `permissions: id-token: write`. Without this permission, GitHub gives no OIDC token, and the check proves nothing. Use this workflow, for example `.github/workflows/wif-negative-check.yml`:
+
+   ```yaml
+   name: WIF negative check
+   on: workflow_dispatch
+   permissions: {}
+   jobs:
+     auth:
+       runs-on: ubuntu-latest
+       environment: dev
+       permissions:
+         id-token: write
+       steps:
+         - name: Authenticate to Google Cloud
+           uses: google-github-actions/auth@v3
+           with:
+             workload_identity_provider: <prod workload_identity_provider output>
+             service_account: <prod deployer_service_account output>
+   ```
+
+   The job has no checkout step, so it does not need `contents: read`. If you add a checkout step, also add `contents: read`. Run it with `gh workflow run wif-negative-check.yml --ref main`. It must fail at "Authenticate to Google Cloud". Make sure that the error is from Google: the token exchange with `sts.googleapis.com` is rejected because the token does not match the attribute condition (usually `unauthorized_client` with a message about the attribute condition). If the error says that the OIDC token is missing, or that `ACTIONS_ID_TOKEN_REQUEST_URL` is not set, the permission is missing. Correct the workflow and run it again. Record the run link on #140. Then delete the temporary workflow.
+10. **Run "Deploy to prod".**
+    1. First, check one refusal. Run it for a commit from before the merge of step 5, for example `gh workflow run deploy-prod.yml --ref main -f sha=<old sha>`. That commit has no dev statuses. The `check` job must refuse it before GitHub asks for approval.
+    2. Then run it for the current dev commit (`gh workflow run deploy-prod.yml --ref main`) and approve it ([Approving a prod deploy](#approving-a-prod-deploy)).
+    3. Make sure that the run passes and that `deploy/prod-api` and `deploy/prod-web` are set on the commit. The migrate job makes the schema in the empty database. The summary shows `shelfkin-expiry-job image updated: yes`.
+    4. Open `https://<prod site>.web.app`. Sign up. Settings shows "Server: Connected".
+11. **Check prod.** Record each result, with the environment, on #140:
+    - A new account on prod has an empty pantry.
+    - A dev account cannot sign in on prod. A prod account cannot sign in on dev.
+    - The Firebase Auth authorized domains of each project are exactly its two Hosting domains and `localhost` (Firebase console > Authentication > Settings > Authorized domains).
+    - An invite that you create on prod links to `https://<prod site>.web.app/join/<code>`. An invite on dev still links to `https://shelfkin-5da75.web.app/join/<code>`.
+    - The CORS check passes in the two directions ([CORS in production](#cors-in-production)).
+    - Email enumeration protection is on in prod ([Email enumeration protection](#email-enumeration-protection), with the prod `PROJECT_ID`).
+    - `gcloud run jobs execute shelfkin-expiry-job --project <prod project ID> --region us-central1 --wait` is successful.
+    - The alert test of step 8 in [Owner rollout (#40)](#owner-rollout-40), with the prod project. The email has the name `shelfkin-expiry-job (prod): execution failed`.
+    - The database checks in [Production checks after the first deploy](#production-checks-after-the-first-deploy), on the prod instance.
+12. **Expo token.** If Expo enhanced push security is on, set `expo-access-token` in prod and set `expo_access_token_enabled = true` in `prod.tfvars` ([Setting `EXPO_ACCESS_TOKEN`](#setting-expo_access_token)).
+13. **Do the owner rollout of #141** (mobile builds for each environment).
 
 ## Docs
 
