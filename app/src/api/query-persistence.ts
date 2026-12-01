@@ -5,19 +5,20 @@
 // restored only once Firebase reports that user (see query-provider.tsx).
 // Only the queries a read-only offline app needs are saved, and only their
 // data, never an error. A cache saved by another app version (the "buster"),
-// older than 30 days, or that cannot be read is thrown away. Storage that
-// fails never stops the app: it works as before, without a saved cache.
+// or that cannot be read, is thrown away, and so is data fetched from the
+// server more than 30 days ago (saving again offline does not make it newer).
+// Storage that fails never stops the app: it works as before, without a saved cache.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
-import { dehydrate, type Query, type QueryClient } from '@tanstack/react-query';
-import { persistQueryClientRestore, type PersistedClient, type Persister } from '@tanstack/react-query-persist-client';
+import { dehydrate, hydrate, type Query, type QueryClient } from '@tanstack/react-query';
+import type { PersistedClient, Persister } from '@tanstack/react-query-persist-client';
 import Constants from 'expo-constants';
 
 /** Bump when the shape of saved data changes, so older saved caches are thrown away. */
 export const CACHE_SCHEMA_VERSION = 1;
 
-/** Saved data older than this is thrown away, not restored. */
+/** Data fetched from the server longer ago than this is thrown away, not restored. */
 export const CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** At most one save per this many ms. */
@@ -133,15 +134,40 @@ function deserialize(value: string): PersistedClient {
     return JSON.parse(value) as PersistedClient;
   } catch (error) {
     console.warn('The saved pantry could not be read and was discarded', error);
-    // No timestamp: `persistQueryClientRestore` deletes it.
+    // No timestamp: `restore` deletes it.
     return { buster: '', timestamp: 0, clientState: { queries: [], mutations: [] } };
   }
 }
 
+/**
+ * The saved queries that were fetched from the server within `maxAge` of
+ * `now`. Their `dataUpdatedAt` is when the server sent the data; the time the
+ * cache was written is not used, since every save (even offline) renews it.
+ */
+export function freshQueries(
+  clientState: PersistedClient['clientState'],
+  now = Date.now(),
+  maxAge = CACHE_MAX_AGE_MS,
+): PersistedClient['clientState'] {
+  return {
+    ...clientState,
+    queries: (clientState.queries ?? []).filter((query) => {
+      const fetchedAt = query.state?.dataUpdatedAt;
+      return typeof fetchedAt === 'number' && fetchedAt > 0 && now - fetchedAt <= maxAge;
+    }),
+    mutations: [],
+  };
+}
+
 export type CacheSession = {
   uid: string;
-  /** Restores the user's saved cache into the client (or discards it when too old, busted or unreadable). */
-  restore: () => Promise<void>;
+  /**
+   * Restores the user's saved cache into the client (or discards it when
+   * busted, unreadable or older than 30 days). `stillWanted` is asked once the
+   * saved cache has been read: when it says no (the user signed out, or
+   * another user signed in, while storage was being read), nothing is restored.
+   */
+  restore: (stillWanted: () => boolean) => Promise<void>;
   /** Saves the client's cache on every change until stopped. Returns a function that stops. */
   startSaving: () => () => void;
   /** Stops saving for good: no write from this session lands any more, even one already waiting. */
@@ -162,12 +188,30 @@ export function createCacheSession(queryClient: QueryClient, uid: string): Cache
   return {
     uid,
     stop,
-    restore: async () => {
+    restore: async (stillWanted) => {
+      let saved: PersistedClient | undefined;
       try {
-        await persistQueryClientRestore({ queryClient, persister, maxAge: CACHE_MAX_AGE_MS, buster });
+        saved = await persister.restoreClient();
       } catch (error) {
-        // Already discarded by `persistQueryClientRestore`; start without it.
         console.warn('The saved pantry could not be restored', error);
+        await persister.removeClient();
+        return;
+      }
+      if (!saved || !stillWanted()) return;
+      if (!saved.timestamp || saved.buster !== buster || !saved.clientState) {
+        await persister.removeClient();
+        return;
+      }
+      const clientState = freshQueries(saved.clientState);
+      if (clientState.queries.length === 0) {
+        await persister.removeClient();
+        return;
+      }
+      try {
+        hydrate(queryClient, clientState);
+      } catch (error) {
+        console.warn('The saved pantry could not be restored', error);
+        await persister.removeClient();
       }
     },
     startSaving: () => {

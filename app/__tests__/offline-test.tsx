@@ -437,12 +437,76 @@ describe('the saved cache', () => {
   });
 
   test('older than 30 days, it is discarded', async () => {
-    await saveCache(uid, { savedAt: Date.now() - CACHE_MAX_AGE_MS - HOUR });
+    const longAgo = Date.now() - CACHE_MAX_AGE_MS - HOUR;
+    await saveCache(uid, { fetchedAt: longAgo, savedAt: longAgo });
     await setOnline(false);
     await renderRouter(APP_DIR, { initialUrl: '/' });
 
     expect(await screen.findByTestId('households-offline')).toBeTruthy();
     await waitFor(() => expect(storedCache(uid)).toBeUndefined());
+  });
+
+  test('fetched more than 30 days ago, it is discarded even if it was saved again since (an offline launch)', async () => {
+    await saveCache(uid, { fetchedAt: Date.now() - CACHE_MAX_AGE_MS - HOUR, savedAt: Date.now() - HOUR });
+    await setOnline(false);
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+
+    expect(await screen.findByTestId('households-offline')).toBeTruthy();
+    await waitFor(() => expect(storedCache(uid)).toBeUndefined());
+  });
+
+  test('saving again during an offline launch keeps when the data was fetched', async () => {
+    const fetchedAt = Date.now() - 29 * 24 * HOUR;
+    await saveCache(uid, { fetchedAt });
+    await setOnline(false);
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    await screen.findAllByText('Milk');
+    await flushSaves();
+
+    const saved = JSON.parse(storedCache(uid) ?? 'null') as {
+      timestamp: number;
+      clientState: { queries: { queryKey: unknown[]; state: { dataUpdatedAt: number } }[] };
+    };
+    expect(saved.timestamp).toBeGreaterThan(fetchedAt);
+    const pantry = saved.clientState.queries.find(
+      (query) => JSON.stringify(query.queryKey) === JSON.stringify(queryKeys.households.pantry(HOME.id)),
+    );
+    expect(pantry?.state.dataUpdatedAt).toBe(fetchedAt);
+  });
+
+  test('a restore still reading storage when the user signs out restores nothing', async () => {
+    await saveCache(uid);
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const realGet = getItem.getMockImplementation()!;
+    cleanups.push(() => getItem.mockImplementation(realGet));
+    let answer!: () => void;
+    let asked = false;
+    getItem.mockImplementation((key: string) => {
+      if (key !== cacheStorageKey(uid)) return realGet(key);
+      asked = true;
+      // Read now, answered later: storage held A's cache when the read started.
+      const value = realGet(key);
+      return new Promise((resolve) => {
+        answer = () => resolve(value);
+      });
+    });
+    await setOnline(false);
+    await renderRouter(APP_DIR, { initialUrl: '/' });
+    await waitFor(() => expect(asked).toBe(true));
+
+    await act(async () => {
+      mockFirebase.signOutElsewhere();
+    });
+    await waitFor(() => expect(screen).toHavePathname('/sign-in'));
+    await act(async () => {
+      answer();
+    });
+    await flushSaves();
+
+    const client = appQueryClient();
+    expect(client.getQueryData(queryKeys.households.list())).toBeUndefined();
+    expect(client.getQueryData(queryKeys.households.pantry(HOME.id))).toBeUndefined();
+    expect(client.getQueryData(queryKeys.me())).toBeUndefined();
   });
 
   test('corrupt saved JSON is discarded and the app starts normally', async () => {

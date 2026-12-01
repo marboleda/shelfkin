@@ -6,10 +6,15 @@
 // when they leave the field, press Enter, leave the screen or hide the page.
 // (Leaving a screen that stays mounted is up to the screen: call `commit` when
 // it loses focus.)
+//
+// Offline (#35) nothing is saved: `onSave` is still called, so the caller can
+// say why, and the field goes back to the saved date. Typing again once back
+// online saves as usual.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { isOnline } from '@/api/online';
 import { isPlausibleCalendarDate, isValidCalendarDate } from '@/pantry/dates';
 
 /**
@@ -79,6 +84,13 @@ export function useDateDraft(
     const saved = latest.current.value;
     if (!pending || pending.committed || pending.saved !== saved) return;
     if (pending.text === saved || !isComplete(pending.text)) return;
+    if (!isOnline()) {
+      // The save sends nothing (useUpdateEntry shows the offline notice): show the saved date again.
+      setDraft(null);
+      if (options) latest.current.onSave(pending.text, options);
+      else latest.current.onSave(pending.text);
+      return;
+    }
     // Keep showing the date until the saved date changes to it (the save is optimistic, but not synchronous).
     setDraft({ ...pending, committed: true });
     if (options) latest.current.onSave(pending.text, options);

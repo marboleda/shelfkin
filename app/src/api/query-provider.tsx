@@ -44,7 +44,12 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     session.current = current;
     let cancelled = false;
     let stopSaving = () => {};
-    void current.restore().then(() => {
+    // Nothing is restored once this user has signed out or been replaced, even if storage answers late.
+    const stillWanted = () => {
+      const now = getAuthState();
+      return !cancelled && session.current === current && now.status === 'signedIn' && now.user.uid === uid;
+    };
+    void current.restore(stillWanted).then(() => {
       if (cancelled) return;
       stopSaving = current.startSaving();
       setRestoredUid(uid);
