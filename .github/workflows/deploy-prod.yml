@@ -7,9 +7,11 @@ name: Deploy to prod
 #
 # Started only by hand, on main. The check job decides which commit to deploy
 # and refuses before anyone is asked to approve and before anything touches
-# Google. Then both deploy jobs run in the GitHub environment prod, so GitHub
-# waits for a required reviewer; one review approves both. The prod
-# project's Workload Identity provider (infra/wif.tf) admits only
+# Google. Then the two deploy jobs run in the GitHub environment prod. GitHub
+# waits for a required reviewer before each deploy job starts. Each called
+# workflow runs its own check job first. Thus, the two deploy jobs can ask
+# for approval at different times, and a second approval can be necessary.
+# The prod project's Workload Identity provider (infra/wif.tf) admits only
 # workflow_dispatch tokens on refs/heads/main from the prod environment.
 run-name: Deploy to prod (${{ inputs.sha || 'newest dev commit' }})
 
