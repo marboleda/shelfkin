@@ -3,22 +3,29 @@ name: Deploy API
 # Builds the API image, runs migrations on Cloud SQL and deploys shelfkin-api
 # to Cloud Run. See "Deploying the API" in the README.
 #
-# Only these two triggers: the Workload Identity provider from infra/wif.tf
-# admits only workflow_run and workflow_dispatch tokens on refs/heads/main.
+# Its own triggers (workflow_run after CI, workflow_dispatch) always deploy
+# to the dev environment. "Deploy to prod" (deploy-prod.yml) calls it with
+# workflow_call for prod, after its own checks; the check job below refuses
+# prod from any other caller. The Workload Identity provider of each project
+# (infra/wif.tf) admits only tokens on refs/heads/main from its own GitHub
+# environment: dev takes workflow_run and workflow_dispatch, prod takes only
+# workflow_dispatch (a called workflow's token carries the caller's event).
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
-
-# One deploy at a time, never cancelled half way (a migration may be
-# running). GitHub keeps at most one pending run per group and replaces it
-# with a newer one, so two merges in quick succession end with the newer
-# commit deployed.
-concurrency:
-  group: deploy-api
-  cancel-in-progress: false
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment to deploy to (dev or prod)
+        type: string
+        required: true
+      sha:
+        description: Full SHA of the commit to deploy
+        type: string
+        required: true
 
 permissions: {}
 
@@ -43,7 +50,41 @@ jobs:
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
       deploy: ${{ steps.sha.outputs.deploy }}
+      environment: ${{ steps.target.outputs.environment }}
     steps:
+      # The workflow's own triggers deploy to dev. Only "Deploy to prod" on
+      # main may call it for prod (a called workflow sees the caller's
+      # workflow ref), and then with a full commit SHA.
+      - name: Check the target environment
+        id: target
+        env:
+          TARGET: ${{ inputs.environment || 'dev' }}
+          CALLED_SHA: ${{ inputs.sha }}
+        run: |
+          case "$TARGET" in
+            dev) ;;
+            prod)
+              want="${GITHUB_REPOSITORY}/.github/workflows/deploy-prod.yml@refs/heads/main"
+              if [ "$GITHUB_WORKFLOW_REF" != "$want" ]; then
+                echo "::error::Only ${want} may deploy to prod, not ${GITHUB_WORKFLOW_REF}."
+                exit 1
+              fi
+              if ! [[ "$CALLED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+                echo "::error::A prod deploy needs a full commit SHA, got '${CALLED_SHA}'."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Unknown environment '${TARGET}': want dev or prod."
+              exit 1
+              ;;
+          esac
+          if [ -n "$CALLED_SHA" ] && ! [[ "$CALLED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full commit SHA, got '${CALLED_SHA}'."
+            exit 1
+          fi
+          echo "environment=${TARGET}" >> "$GITHUB_OUTPUT"
+
       # The exact commit CI tested. By hand, the commit main pointed to when
       # the run was started.
       #
@@ -56,7 +97,9 @@ jobs:
       - name: Pick the commit
         id: sha
         env:
-          SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          # Called by "Deploy to prod": the commit it checked. Otherwise as
+          # below.
+          SHA: ${{ inputs.sha || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha) }}
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
@@ -78,10 +121,23 @@ jobs:
     needs: check
     if: needs.check.outputs.deploy == 'true'
     runs-on: ubuntu-latest
+    # The variables below come from this GitHub environment (README,
+    # "GitHub environments"). In prod, GitHub waits here for approval.
+    environment: ${{ needs.check.outputs.environment }}
+    # One api deploy per environment at a time, never cancelled half
+    # way (a migration may be running). GitHub keeps at most one pending job per group and
+    # replaces it with a newer one, so two merges in quick succession end
+    # with the newer commit deployed. Dev and prod never wait for each other.
+    concurrency:
+      group: deploy-api-${{ needs.check.outputs.environment }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
+      # Only for the deploy/<environment>-api commit status.
+      statuses: write
     env:
+      TARGET: ${{ needs.check.outputs.environment }}
       SHA: ${{ needs.check.outputs.sha }}
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       REGION: ${{ vars.GCP_REGION }}
@@ -98,7 +154,7 @@ jobs:
           missing=0
           for v in GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOYER_SA API_URL; do
             if [ -z "${!v}" ]; then
-              echo "::error::Actions variable $v is not set (see \"Deploying the API\" in the README)"
+              echo "::error::Actions variable $v is not set in the GitHub environment ${TARGET} (refer to \"GitHub environments\" in the README)"
               missing=1
             fi
           done
@@ -219,6 +275,21 @@ jobs:
             --image "$IMAGE" --quiet
           echo "updated=yes" >> "$GITHUB_OUTPUT"
 
+      # Records on the commit that it is deployed to this environment. "Deploy
+      # to prod" deploys only commits with deploy/dev-api and deploy/dev-web.
+      # A failed deploy never gets here and sets nothing.
+      - name: Set the commit status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" \
+            -f state=success \
+            -f "context=deploy/${TARGET}-api" \
+            -f "target_url=${RUN_URL}" \
+            -f "description=API deployed to ${PROJECT_ID}" > /dev/null
+          echo "Set deploy/${TARGET}-api = success on ${SHA}"
+
       - name: Summary
         if: always() && steps.image.outputs.digest != ''
         env:
@@ -227,10 +298,12 @@ jobs:
           EXPIRY: ${{ steps.expiry.outputs.updated }}
         run: |
           {
-            echo "### API deploy"
+            echo "### API deploy (${TARGET})"
             echo ""
             echo "| | |"
             echo "|---|---|"
+            echo "| Environment | \`${TARGET}\` |"
+            echo "| Project | \`${PROJECT_ID}\` |"
             echo "| Commit | \`${SHA}\` |"
             echo "| Image digest | \`${DIGEST}\` |"
             echo "| Cloud Run revision | \`${REVISION:-not deployed}\` |"
